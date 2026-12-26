@@ -75,7 +75,7 @@ export class Timeline {
 
   s = inject(Studio);
   @ViewChild('rail') rail!: ElementRef<HTMLDivElement>;
-  height = signal(310);
+  height = signal(typeof window !== 'undefined' && window.innerWidth <= 820 ? 255 : 310);
   zoom = signal(1);
   available = signal(900);
   waves = signal<Record<string, number[]>>({});
@@ -114,7 +114,6 @@ export class Timeline {
     Math.min(1000, Math.max(10, (this.s.duration() * this.s.state().fps * 8) / this.available())),
   );
 
-  /** Map detected source-time silences onto current V1 timeline coordinates for live red/amber preview */
   silenceOverlays = computed(() => {
     const spans = this.s.silences();
     if (!spans.length) return [];
@@ -220,10 +219,10 @@ export class Timeline {
             c.at,
             lengthOf(c),
             0,
-            i + 1 + '  ' + this.s.project()?.name + '  ·  ' + c.speed + '×',
+            (c.name ? c.name : i + 1 + '  ' + this.s.project()?.name) + '  ·  ' + c.speed + '×',
             c,
           ),
-          item('original', i, c.at, lengthOf(c), 2, 'Source', c),
+          item('original', i, c.at, lengthOf(c), 2, c.name || 'Source', c),
         ]),
       ...data.caps.map((c, i) => item('caps', i, c.start, c.end - c.start, 1, c.text)),
       ...data.audio.map((c, i) =>
@@ -233,7 +232,7 @@ export class Timeline {
           c.at,
           lengthOf(c),
           c.track + 1,
-          assets.find((a) => a.id === c.asset)?.name || 'Missing',
+          c.name || assets.find((a) => a.id === c.asset)?.name || 'Missing',
           c,
         ),
       ),

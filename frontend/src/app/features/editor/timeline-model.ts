@@ -12,6 +12,7 @@ export interface SilenceSpan {
 
 export const clip = (end: number, asset = '', track = 1, at = 0) => ({
   id: uid(),
+  name: '',
   start: 0,
   end,
   limit: end,
@@ -124,6 +125,8 @@ export const starters: Record<string, CaptionStyle> = {
   'Documentary Serif': style('cinematic', { fontSize: 28, textColor: '#fff4ce', shadow: 3 }),
 };
 
+export const DEFAULT_TRACK_NAMES = ['V1', 'C1', 'A1', 'A2', 'A3'];
+
 export interface State {
   video: Clip[];
   audio: Clip[];
@@ -132,6 +135,7 @@ export interface State {
   grade: Grade;
   markers: { at: number; name: string; color: string }[];
   tracks: { gain: number; solo: boolean; mute: boolean }[];
+  trackNames?: string[];
   normalize: boolean;
   aspect: string;
   resolution: string;
@@ -139,6 +143,34 @@ export interface State {
   quality: string;
   inPoint: number;
   outPoint: number;
+}
+
+export interface TimelineEntry {
+  id: string;
+  name: string;
+  data: State;
+}
+
+export interface ProjectTemplate {
+  id: string;
+  name: string;
+  description: string;
+  aspect_ratio: string;
+  resolution: string;
+  fps: number;
+  quality: string;
+  config: {
+    style?: Partial<CaptionStyle>;
+    grade?: Grade;
+    tracks?: { gain: number; solo: boolean; mute: boolean }[];
+    normalize?: boolean;
+    aspect?: string;
+    resolution?: string;
+    fps?: number;
+    quality?: string;
+  };
+  created_at?: string;
+  updated_at?: string;
 }
 
 export function fresh(duration: number, fps: number, caps: Cue[]): State {
@@ -150,6 +182,7 @@ export function fresh(duration: number, fps: number, caps: Cue[]): State {
     grade: { ...neutral },
     markers: [],
     tracks: [1, 2, 3].map(() => ({ gain: 1, mute: false, solo: false })),
+    trackNames: [...DEFAULT_TRACK_NAMES],
     normalize: false,
     aspect: 'original',
     resolution: '1080p',
@@ -157,6 +190,58 @@ export function fresh(duration: number, fps: number, caps: Cue[]): State {
     quality: 'standard',
     inPoint: 0,
     outPoint: 0,
+  };
+}
+
+export function cleanState(raw: Record<string, unknown>, fallback: State): State {
+  const copy = structuredClone(raw) as Record<string, unknown>;
+  delete copy['timelines'];
+  delete copy['activeTimelineId'];
+  const merged = { ...fallback, ...copy } as State;
+  merged.style = { ...fallback.style, ...(merged.style || {}) };
+  merged.grade = { ...neutral, ...(merged.grade || {}) };
+  if (!Array.isArray(merged.trackNames) || merged.trackNames.length !== 5) {
+    merged.trackNames = [...DEFAULT_TRACK_NAMES];
+  }
+  if (!Array.isArray(merged.video) || !merged.video.length) {
+    merged.video = fallback.video;
+  }
+  return merged;
+}
+
+export function unpackTimelines(
+  raw: Record<string, unknown> | null | undefined,
+  fallback: State,
+): { activeId: string; list: TimelineEntry[] } {
+  if (!raw || typeof raw !== 'object') {
+    const id = 'main';
+    return { activeId: id, list: [{ id, name: 'Main Timeline', data: fallback }] };
+  }
+
+  const rawList = raw['timelines'];
+  if (Array.isArray(rawList) && rawList.length > 0) {
+    const list: TimelineEntry[] = rawList
+      .filter((t): t is Record<string, unknown> => !!t && typeof t === 'object')
+      .map((t, i) => ({
+        id: typeof t['id'] === 'string' && t['id'] ? t['id'] : uid(),
+        name: typeof t['name'] === 'string' && t['name'].trim() ? t['name'].trim() : `Timeline ${i + 1}`,
+        data: cleanState(
+          (t['data'] && typeof t['data'] === 'object' ? t['data'] : raw) as Record<string, unknown>,
+          fallback,
+        ),
+      }));
+
+    if (list.length) {
+      const requested = typeof raw['activeTimelineId'] === 'string' ? raw['activeTimelineId'] : '';
+      const activeId = list.some((t) => t.id === requested) ? requested : list[0].id;
+      return { activeId, list };
+    }
+  }
+
+  const id = 'main';
+  return {
+    activeId: id,
+    list: [{ id, name: 'Main Timeline', data: cleanState(raw, fallback) }],
   };
 }
 
@@ -337,7 +422,6 @@ export function cutSilencesFromState(
   next.video = newVideo;
   conform(old, next, parentMap);
 
-  // Clamp In/Out markers to new timeline length
   const totalDur = arrange(next.video).at(-1)?.until || 0;
   next.inPoint = clamp(next.inPoint, 0, totalDur);
   next.outPoint = clamp(next.outPoint, 0, totalDur);

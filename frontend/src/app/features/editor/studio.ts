@@ -1,20 +1,26 @@
 import { Injectable, signal, computed, inject } from '@angular/core';
 import { ApiService } from '../../core/services/api.service';
 import { Project } from '../../core/models/project.model';
+import { CaptionSegment as Cue } from '../../core/models/caption.model';
 import {
-  State,
+  DEFAULT_TRACK_NAMES,
+  ProjectTemplate,
   SilenceSpan,
+  State,
+  TimelineEntry,
   arrange,
-  clip,
   clamp,
+  clip,
   conform,
   cutSilencesFromState,
   fresh,
   lengthOf,
+  neutral,
+  painted,
   range,
   tc,
   uid,
-  painted,
+  unpackTimelines,
 } from './timeline-model';
 import { CaptionStyle } from '../../core/models/style.model';
 import { FontLibrary } from './font-library';
@@ -29,8 +35,14 @@ export interface Asset {
 export class Studio {
   api = inject(ApiService);
   fonts = inject(FontLibrary);
+
   project = signal<Project | null>(null);
   state = signal(fresh(1, 30, []));
+  timelines = signal<TimelineEntry[]>([]);
+  activeTimelineId = signal('');
+  templates = signal<ProjectTemplate[]>([]);
+  templatesModal = signal(false);
+
   time = signal(0);
   playing = signal(false);
   rate = signal(1);
@@ -39,8 +51,8 @@ export class Studio {
   snap = signal(true);
   tab = signal('Caption');
   browser = signal('Transcript');
-  left = signal(true);
-  right = signal(true);
+  left = signal(typeof window === 'undefined' ? true : window.innerWidth > 820);
+  right = signal(typeof window === 'undefined' ? true : window.innerWidth > 820);
   help = signal(false);
   guides = signal(true);
   bypass = signal(false);
@@ -78,8 +90,10 @@ export class Studio {
           : 1;
   });
   stamp = (t: number) => tc(t, this.state().fps);
-  private undoList: State[] = [];
-  private redoList: State[] = [];
+
+  private undoStacks = new Map<string, State[]>();
+  private redoStacks = new Map<string, State[]>();
+  private sourceCaps: Cue[] = [];
   private last = '';
   private lastAt = 0;
   private revision = 0;
@@ -87,16 +101,71 @@ export class Studio {
   private serial = Promise.resolve();
   private key = '';
 
+  private get undoList(): State[] {
+    const id = this.activeTimelineId() || 'main';
+    let stack = this.undoStacks.get(id);
+    if (!stack) {
+      stack = [];
+      this.undoStacks.set(id, stack);
+    }
+    return stack;
+  }
+
+  private get redoList(): State[] {
+    const id = this.activeTimelineId() || 'main';
+    let stack = this.redoStacks.get(id);
+    if (!stack) {
+      stack = [];
+      this.redoStacks.set(id, stack);
+    }
+    return stack;
+  }
+
+  private isCompactViewport(): boolean {
+    return typeof window !== 'undefined' && window.innerWidth <= 820;
+  }
+
+  toggleLeft() {
+    const next = !this.left();
+    this.left.set(next);
+    if (next && this.isCompactViewport()) {
+      this.right.set(false);
+    }
+  }
+
+  toggleRight() {
+    const next = !this.right();
+    this.right.set(next);
+    if (next && this.isCompactViewport()) {
+      this.left.set(false);
+    }
+  }
+
+  closeDrawersIfCompact() {
+    if (this.isCompactViewport()) {
+      this.left.set(false);
+      this.right.set(false);
+    }
+  }
+
+  trackName(index: number): string {
+    const names = this.state().trackNames;
+    return names?.[index]?.trim() || DEFAULT_TRACK_NAMES[index] || `T${index + 1}`;
+  }
+
   async request(path: string, method = 'GET', body?: unknown) {
     const form = body instanceof FormData;
     const res = await fetch(this.api.baseUrl + path, {
       method,
       headers: form ? {} : { 'Content-Type': 'application/json' },
-      body: form ? body : JSON.stringify(body),
+      body: form ? body : body === undefined ? undefined : JSON.stringify(body),
       keepalive: method === 'PUT' && JSON.stringify(body)?.length < 30000,
     });
     if (!res.ok) {
-      const msg = (await res.json()).detail;
+      let msg: unknown = 'Request failed';
+      try {
+        msg = (await res.json()).detail;
+      } catch {}
       throw Error(typeof msg === 'string' ? msg : JSON.stringify(msg));
     }
     return res.json();
@@ -106,7 +175,7 @@ export class Studio {
     this.error.set(String(e));
   };
 
-  async open(key: string) {
+  async open(key: string, applyTemplateId?: string | null) {
     this.key = key;
     try {
       const [p, caps, saved] = await Promise.all([
@@ -117,19 +186,35 @@ export class Studio {
         this.fonts.refresh(),
       ]);
       this.revision = saved.revision;
-      const data: State = saved.data || fresh(p.duration || 1, p.fps, caps);
+      this.sourceCaps = Array.isArray(caps) ? caps : [];
+
+      const fallback = fresh(p.duration || 1, p.fps, structuredClone(this.sourceCaps));
       if (!saved.data) {
         try {
           const k = 'newcaps:phase8:' + key;
-          Object.assign(data.style, JSON.parse(localStorage.getItem(k) || '{}'));
-          data.aspect = localStorage.getItem(k + ':aspect') || 'original';
+          Object.assign(fallback.style, JSON.parse(localStorage.getItem(k) || '{}'));
+          fallback.aspect = localStorage.getItem(k + ':aspect') || 'original';
         } catch {}
       }
-      await this.face(data.style);
-      this.state.set(data);
+
+      const unpacked = unpackTimelines(saved.data, fallback);
+      this.timelines.set(unpacked.list);
+      this.activeTimelineId.set(unpacked.activeId);
+
+      const activeEntry = unpacked.list.find((t) => t.id === unpacked.activeId) || unpacked.list[0];
+      await this.face(activeEntry.data.style);
+
+      this.state.set(activeEntry.data);
       this.project.set(p);
       this.ready.set(true);
       this.status.set('Saved');
+
+      if (applyTemplateId) {
+        const tpl = this.templates().find((t) => t.id === applyTemplateId);
+        if (tpl) {
+          await this.applyTemplate(tpl);
+        }
+      }
     } catch (e) {
       this.fail(e);
     }
@@ -147,23 +232,49 @@ export class Studio {
   }
 
   async refresh() {
-    this.assets.set(await this.request('/audio'));
-    this.presets.set(await this.request('/presets'));
+    const [audio, presets, templates] = await Promise.all([
+      this.request('/audio'),
+      this.request('/presets'),
+      this.request('/templates').catch(() => []),
+    ]);
+    this.assets.set(audio);
+    this.presets.set(presets);
+    this.templates.set(templates);
+  }
+
+  private syncActiveIntoTimelines(currentState: State): TimelineEntry[] {
+    const id = this.activeTimelineId();
+    const list = this.timelines();
+    if (!list.length) {
+      const next = [{ id: id || 'main', name: 'Main Timeline', data: currentState }];
+      this.timelines.set(next);
+      this.activeTimelineId.set(next[0].id);
+      return next;
+    }
+    const updated = list.map((t) => (t.id === id ? { ...t, data: currentState } : t));
+    this.timelines.set(updated);
+    return updated;
   }
 
   save() {
     clearTimeout(this.timer);
     if (!this.ready()) return this.serial;
-    const data = this.state();
+    const currentState = this.state();
+    const allTimelines = this.syncActiveIntoTimelines(currentState);
+    const payload = {
+      ...currentState,
+      activeTimelineId: this.activeTimelineId(),
+      timelines: allTimelines,
+    };
     this.status.set('Saving');
     this.serial = this.serial
       .then(async () => {
         const r = await this.request('/projects/' + this.key + '/state', 'PUT', {
-          data,
+          data: payload,
           revision: this.revision,
         });
         this.revision = r.revision;
-        if (this.state() === data) this.status.set('Saved');
+        if (this.state() === currentState) this.status.set('Saved');
       })
       .catch((e) => {
         this.status.set('Unsaved');
@@ -185,7 +296,7 @@ export class Studio {
     }
     this.last = group;
     this.lastAt = performance.now();
-    this.redoList = [];
+    this.redoStacks.set(this.activeTimelineId() || 'main', []);
     this.dirty();
   }
 
@@ -227,7 +338,9 @@ export class Studio {
 
   select(kind: string, index: number) {
     this.selected.set({ kind, index });
-    this.right.set(true);
+    if (!this.isCompactViewport()) {
+      this.right.set(true);
+    }
     this.tab.set(
       kind === 'video' ? 'Video' : kind === 'audio' || kind === 'original' ? 'Audio' : 'Caption',
     );
@@ -235,6 +348,7 @@ export class Studio {
 
   edit(i: number) {
     this.left.set(true);
+    if (this.isCompactViewport()) this.right.set(false);
     this.browser.set('Transcript');
     this.select('caps', i);
     setTimeout(() => document.getElementById('cue' + i)?.focus(), 30);
@@ -318,6 +432,220 @@ export class Studio {
     if (name) this.change((s) => s.markers.push({ name, at: this.time(), color: '#f59e0b' }));
   }
 
+  // =========================================================================
+  // M6: Multi-Timeline Management
+  // =========================================================================
+  async switchTimeline(id: string) {
+    if (id === this.activeTimelineId()) return;
+    const synced = this.syncActiveIntoTimelines(this.state());
+    const target = synced.find((t) => t.id === id);
+    if (!target) return;
+
+    this.playing.set(false);
+    this.clearSilences();
+    await this.face(target.data.style);
+    this.activeTimelineId.set(id);
+    this.state.set(target.data);
+    this.selected.set({ kind: 'video', index: 0 });
+    this.seek(0);
+    this.dirty();
+  }
+
+  async addTimeline() {
+    const p = this.project();
+    if (!p) return;
+    const defaultName = `Timeline ${this.timelines().length + 1}`;
+    const name = prompt('New timeline name', defaultName);
+    if (!name?.trim()) return;
+
+    this.syncActiveIntoTimelines(this.state());
+    const cur = this.state();
+    const nextState = fresh(p.duration || 1, p.fps || cur.fps, structuredClone(this.sourceCaps));
+    // Inherit active style & aspect ratio as a convenient starting point
+    nextState.style = structuredClone(cur.style);
+    nextState.aspect = cur.aspect;
+    nextState.resolution = cur.resolution;
+
+    const entry: TimelineEntry = { id: uid(), name: name.trim(), data: nextState };
+    this.timelines.update((list) => [...list, entry]);
+    this.playing.set(false);
+    this.clearSilences();
+    this.activeTimelineId.set(entry.id);
+    this.state.set(nextState);
+    this.selected.set({ kind: 'video', index: 0 });
+    this.seek(0);
+    this.dirty();
+  }
+
+  async duplicateTimeline(id = this.activeTimelineId()) {
+    const synced = this.syncActiveIntoTimelines(this.state());
+    const src = synced.find((t) => t.id === id);
+    if (!src) return;
+
+    const cloneData = structuredClone(src.data);
+    const entry: TimelineEntry = {
+      id: uid(),
+      name: `${src.name} Copy`,
+      data: cloneData,
+    };
+    this.timelines.update((list) => [...list, entry]);
+    this.playing.set(false);
+    this.clearSilences();
+    await this.face(cloneData.style);
+    this.activeTimelineId.set(entry.id);
+    this.state.set(cloneData);
+    this.selected.set({ kind: 'video', index: 0 });
+    this.seek(0);
+    this.dirty();
+  }
+
+  renameTimeline(id: string) {
+    const found = this.timelines().find((t) => t.id === id);
+    if (!found) return;
+    const next = prompt('Rename timeline', found.name);
+    if (!next?.trim() || next.trim() === found.name) return;
+    this.timelines.update((list) =>
+      list.map((t) => (t.id === id ? { ...t, name: next.trim() } : t)),
+    );
+    this.dirty();
+  }
+
+  async deleteTimeline(id: string) {
+    const list = this.timelines();
+    if (list.length <= 1) {
+      this.error.set('Keep at least one timeline in the project.');
+      return;
+    }
+    const found = list.find((t) => t.id === id);
+    if (!found || !confirm(`Delete timeline "${found.name}"?`)) return;
+
+    const remaining = list.filter((t) => t.id !== id);
+    this.undoStacks.delete(id);
+    this.redoStacks.delete(id);
+    this.timelines.set(remaining);
+
+    if (this.activeTimelineId() === id) {
+      const next = remaining[0];
+      await this.face(next.data.style);
+      this.activeTimelineId.set(next.id);
+      this.state.set(next.data);
+      this.selected.set({ kind: 'video', index: 0 });
+      this.seek(0);
+    }
+    this.dirty();
+  }
+
+  // =========================================================================
+  // M6: Full Inline Renaming (Project, Tracks, Selected Clip)
+  // =========================================================================
+  async renameProject(newName: string) {
+    const p = this.project();
+    const clean = newName.trim();
+    if (!p || !clean || clean === p.name) return;
+    try {
+      const updated = (await this.request('/projects/' + p.id, 'PATCH', {
+        name: clean,
+      })) as Project;
+      this.project.set(updated);
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
+  renameTrack(index: number) {
+    const current = this.trackName(index);
+    const next = prompt('Rename track label (leave blank to reset)', current);
+    if (next === null) return;
+    this.change((d) => {
+      const arr = Array.isArray(d.trackNames) && d.trackNames.length === 5
+        ? [...d.trackNames]
+        : [...DEFAULT_TRACK_NAMES];
+      arr[index] = next.trim() || DEFAULT_TRACK_NAMES[index];
+      d.trackNames = arr;
+    });
+  }
+
+  renameSelectedClip() {
+    const { kind, index } = this.selected();
+    if (kind === 'caps') {
+      this.edit(index);
+      return;
+    }
+    const isVideo = kind === 'video' || kind === 'original';
+    const list = isVideo ? this.state().video : this.state().audio;
+    const item = list[index];
+    if (!item) return;
+
+    const current = item.name || (isVideo ? `${this.project()?.name || 'Clip'} ${index + 1}` : '');
+    const next = prompt('Rename selected clip (leave blank for default)', current);
+    if (next === null) return;
+    this.change((d) => {
+      const target = (isVideo ? d.video : d.audio)[index];
+      if (target) target.name = next.trim();
+    });
+  }
+
+  // =========================================================================
+  // M6: Reusable Studio Templates
+  // =========================================================================
+  async saveAsTemplate(name: string, description = '') {
+    const clean = name.trim();
+    if (!clean) return;
+    const d = this.state();
+    await this.request('/templates', 'POST', {
+      name: clean,
+      description: description.trim(),
+      config: {
+        style: d.style,
+        grade: d.grade,
+        tracks: d.tracks,
+        normalize: d.normalize,
+        aspect: d.aspect,
+        resolution: d.resolution,
+        fps: d.fps,
+        quality: d.quality,
+      },
+    });
+    await this.refresh();
+  }
+
+  async applyTemplate(tpl: ProjectTemplate) {
+    const cfg = tpl.config || {};
+    const nextStyle = { ...this.state().style, ...(cfg.style || {}) } as CaptionStyle;
+    await this.face(nextStyle);
+    this.bypass.set(false);
+    this.change((d) => {
+      d.style = nextStyle;
+      if (cfg.grade) d.grade = { ...neutral, ...cfg.grade };
+      if (Array.isArray(cfg.tracks) && cfg.tracks.length === 3) {
+        d.tracks = structuredClone(cfg.tracks);
+      }
+      if (typeof cfg.normalize === 'boolean') d.normalize = cfg.normalize;
+      if (cfg.aspect) d.aspect = cfg.aspect;
+      if (cfg.resolution) d.resolution = cfg.resolution;
+      if (cfg.fps) d.fps = cfg.fps;
+      if (cfg.quality) d.quality = cfg.quality;
+    });
+  }
+
+  async renameTemplate(id: string, name: string, description?: string) {
+    const clean = name.trim();
+    if (!clean) return;
+    await this.request('/templates/' + id, 'PATCH', {
+      name: clean,
+      ...(description !== undefined ? { description: description.trim() } : {}),
+    });
+    await this.refresh();
+  }
+
+  async deleteTemplate(id: string) {
+    await this.request('/templates/' + id, 'DELETE');
+    await this.refresh();
+  }
+
+  // =========================================================================
+  // M4: AI Auto Silence Remover
+  // =========================================================================
   async detectSilences(noiseDb: number, minDuration: number, padding: number) {
     const p = this.project();
     if (!p || this.detectingSilences()) return;

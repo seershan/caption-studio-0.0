@@ -94,6 +94,23 @@ class Preset(Base):
     created_at = Column(DateTime, default=utc_now)
 
 
+class Template(Base):
+    __tablename__ = "templates"
+
+    id = Column(String, primary_key=True, default=generate_uuid)
+    name = Column(String, nullable=False, unique=True)
+    description = Column(String, nullable=True, default="")
+    aspect_ratio = Column(String, nullable=False, default="original")
+    resolution = Column(String, nullable=False, default="1080p")
+    fps = Column(Integer, nullable=False, default=30)
+    quality = Column(String, nullable=False, default="standard")
+    config = Column(
+        JSON, nullable=False
+    )  # style, grade, tracks, normalize, aspect, resolution, fps, quality
+    created_at = Column(DateTime, default=utc_now)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
+
+
 class RenderJob(Base):
     __tablename__ = "render_jobs"
 

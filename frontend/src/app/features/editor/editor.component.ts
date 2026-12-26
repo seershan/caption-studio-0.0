@@ -14,6 +14,7 @@ import {
 } from './shortcuts';
 import { Studio } from './studio';
 import { Timeline } from './timeline';
+import { ProjectTemplate } from './timeline-model';
 import { Viewer } from './viewer';
 
 @Component({
@@ -31,7 +32,7 @@ import { Viewer } from './viewer';
         <button
           [class.on]="s.left()"
           [title]="'Browser (' + shortcuts.primaryLabel('toggleBrowser') + ')'"
-          (click)="s.left.set(!s.left())"
+          (click)="s.toggleLeft()"
         >
           Browser
         </button>
@@ -68,9 +69,42 @@ import { Viewer } from './viewer';
         >
           +
         </button>
+
         <span class="spacer"></span>
-        <strong>{{ s.project()?.name }}</strong>
+
+        <!-- Inline Project Rename -->
+        @if (renamingProject()) {
+          <input
+            class="nc-title-input"
+            type="text"
+            [ngModel]="projectTitleDraft()"
+            (ngModelChange)="projectTitleDraft.set($event)"
+            (keydown.enter)="commitProjectRename()"
+            (keydown.escape)="renamingProject.set(false)"
+            (blur)="commitProjectRename()"
+            autofocus
+          />
+        } @else {
+          <button
+            type="button"
+            class="nc-title-btn"
+            title="Click to rename project"
+            (click)="startProjectRename()"
+          >
+            <strong>{{ s.project()?.name }}</strong>
+            <span class="nc-title-edit">✎</span>
+          </button>
+        }
+
         <span class="spacer"></span>
+
+        <button
+          title="Save as Template or apply a saved template"
+          [class.on]="s.templatesModal()"
+          (click)="openTemplates()"
+        >
+          Templates
+        </button>
         <button
           [title]="'Keyboard shortcuts (' + shortcuts.primaryLabel('openShortcuts') + ')'"
           (click)="openShortcuts()"
@@ -86,17 +120,24 @@ import { Viewer } from './viewer';
         <button
           [class.on]="s.right()"
           [title]="'Inspector (' + shortcuts.primaryLabel('toggleInspector') + ')'"
-          (click)="s.right.set(!s.right())"
+          (click)="s.toggleRight()"
         >
           Inspector
         </button>
-        <button class="primary" (click)="s.right.set(true); s.tab.set('Export')">
+        <button class="primary" (click)="openShare()">
           ↑ Share
         </button>
       </header>
 
       @if (s.ready()) {
         <div class="work">
+          @if (s.left() || s.right()) {
+            <div
+              class="nc-mobile-sheet-backdrop"
+              (click)="s.closeDrawersIfCompact()"
+              aria-hidden="true"
+            ></div>
+          }
           @if (s.left()) {
             <nc-browser />
           }
@@ -110,6 +151,111 @@ import { Viewer } from './viewer';
         <button class="alert" (click)="s.error.set('')">{{ s.error() }} ×</button>
       }
 
+      <!-- M6: Clear Liquid Glass Templates Modal -->
+      @if (s.templatesModal()) {
+        <div class="scrim" (click)="s.templatesModal.set(false)">
+          <section class="nc-tpl-modal" (click)="$event.stopPropagation()">
+            <div class="nc-sc-head">
+              <div>
+                <h3>Studio Templates</h3>
+                <p class="nc-sc-sub">
+                  Save your caption style, color grade, aspect ratio, and mixer as a reusable template.
+                </p>
+              </div>
+              <button
+                type="button"
+                class="nc-sc-close"
+                (click)="s.templatesModal.set(false)"
+              >
+                ×
+              </button>
+            </div>
+
+            <div class="nc-tpl-savebox">
+              <input
+                type="text"
+                placeholder="Template name (e.g. Vertical Reels Master)..."
+                [ngModel]="tplName()"
+                (ngModelChange)="tplName.set($event)"
+              />
+              <input
+                type="text"
+                placeholder="Short note (optional)..."
+                [ngModel]="tplDesc()"
+                (ngModelChange)="tplDesc.set($event)"
+              />
+              <button
+                type="button"
+                class="primary"
+                [disabled]="tplBusy() || !tplName().trim()"
+                (click)="saveTemplate()"
+              >
+                {{ tplBusy() ? 'Saving…' : '+ Save Active Timeline as Template' }}
+              </button>
+            </div>
+
+            @if (tplNote()) {
+              <div class="nc-sc-note">{{ tplNote() }}</div>
+            }
+
+            <div class="nc-sc-body">
+              @for (tpl of s.templates(); track tpl.id) {
+                <div class="nc-tpl-row">
+                  <div class="nc-tpl-info">
+                    <strong>{{ tpl.name }}</strong>
+                    @if (tpl.description) {
+                      <small class="nc-tpl-desc">{{ tpl.description }}</small>
+                    }
+                    <div class="nc-tpl-chips">
+                      <span>{{ tpl.aspect_ratio }}</span>
+                      <span>{{ tpl.resolution }}</span>
+                      <span>{{ tpl.fps }} fps</span>
+                      <span>{{ tpl.config.style?.preset || 'custom' }}</span>
+                    </div>
+                  </div>
+                  <div class="nc-tpl-btns">
+                    <button
+                      type="button"
+                      class="primary"
+                      [disabled]="tplBusy()"
+                      (click)="applyTpl(tpl)"
+                    >
+                      Apply
+                    </button>
+                    <button
+                      type="button"
+                      title="Rename template"
+                      [disabled]="tplBusy()"
+                      (click)="renameTpl(tpl)"
+                    >
+                      ✎
+                    </button>
+                    <button
+                      type="button"
+                      title="Delete template"
+                      [disabled]="tplBusy()"
+                      (click)="deleteTpl(tpl)"
+                    >
+                      ×
+                    </button>
+                  </div>
+                </div>
+              } @empty {
+                <p>No saved templates yet. Give your current setup a name above to save your first template.</p>
+              }
+            </div>
+
+            <div class="nc-sc-foot">
+              <span class="spacer"></span>
+              <button type="button" class="primary" (click)="s.templatesModal.set(false)">
+                Done
+              </button>
+            </div>
+          </section>
+        </div>
+      }
+
+      <!-- M3: Clear Liquid Glass Customizable Shortcuts Modal -->
       @if (s.help()) {
         <div class="scrim" (click)="closeShortcuts()">
           <section class="nc-shortcuts-modal" (click)="$event.stopPropagation()">
@@ -123,7 +269,6 @@ import { Viewer } from './viewer';
               <button type="button" class="nc-sc-close" (click)="closeShortcuts()">×</button>
             </div>
 
-            <!-- Starter Keymap Profile Switcher -->
             <div class="nc-sc-profiles">
               <small>Keymap</small>
               @for (p of shortcuts.profiles; track p.id) {
@@ -140,7 +285,6 @@ import { Viewer } from './viewer';
               }
             </div>
 
-            <!-- Search + Category Filter -->
             <div class="nc-sc-toolbar">
               <input
                 type="text"
@@ -161,7 +305,6 @@ import { Viewer } from './viewer';
               </div>
             </div>
 
-            <!-- Live Conflict Banner -->
             @if (pendingConflict(); as conf) {
               <div class="nc-sc-conflict">
                 <span>
@@ -181,7 +324,6 @@ import { Viewer } from './viewer';
               <div class="nc-sc-note">{{ shortcutNote() }}</div>
             }
 
-            <!-- Glass Shortcuts Table -->
             <div class="nc-sc-body">
               <table>
                 <thead>
@@ -240,7 +382,6 @@ import { Viewer } from './viewer';
               </table>
             </div>
 
-            <!-- Footer Actions -->
             <div class="nc-sc-foot">
               <button type="button" (click)="exportShortcuts()">Export JSON</button>
               <input
@@ -283,6 +424,17 @@ export class EditorComponent {
     'Workspace',
   ];
 
+  // Inline project title rename
+  renamingProject = signal(false);
+  projectTitleDraft = signal('');
+
+  // Templates modal state
+  tplName = signal('');
+  tplDesc = signal('');
+  tplBusy = signal(false);
+  tplNote = signal('');
+
+  // Shortcuts modal state
   shortcutQuery = signal('');
   shortcutCat = signal<'All' | ShortcutCategory>('All');
   recordingId = signal<ShortcutActionId | null>(null);
@@ -315,6 +467,85 @@ export class EditorComponent {
     if (t) t.zoom.set(Math.max(1, Math.min(t.maxZoom(), t.zoom() * 1.5 ** dir)));
   }
 
+  openShare() {
+    this.s.right.set(true);
+    if (window.innerWidth <= 820) this.s.left.set(false);
+    this.s.tab.set('Export');
+  }
+
+  startProjectRename() {
+    const name = this.s.project()?.name || '';
+    this.projectTitleDraft.set(name);
+    this.renamingProject.set(true);
+  }
+
+  async commitProjectRename() {
+    if (!this.renamingProject()) return;
+    this.renamingProject.set(false);
+    await this.s.renameProject(this.projectTitleDraft());
+  }
+
+  openTemplates() {
+    this.tplNote.set('');
+    this.tplName.set((this.s.project()?.name || 'My') + ' Template');
+    this.tplDesc.set('');
+    this.s.templatesModal.set(true);
+    void this.s.refresh();
+  }
+
+  async saveTemplate() {
+    this.tplBusy.set(true);
+    this.tplNote.set('');
+    try {
+      await this.s.saveAsTemplate(this.tplName(), this.tplDesc());
+      this.tplNote.set(`Saved template "${this.tplName().trim()}".`);
+      this.tplName.set('');
+      this.tplDesc.set('');
+    } catch (e) {
+      this.tplNote.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.tplBusy.set(false);
+    }
+  }
+
+  async applyTpl(tpl: ProjectTemplate) {
+    this.tplBusy.set(true);
+    this.tplNote.set('');
+    try {
+      await this.s.applyTemplate(tpl);
+      this.tplNote.set(`Applied "${tpl.name}" to current timeline (Ctrl+Z to undo).`);
+    } catch (e) {
+      this.tplNote.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.tplBusy.set(false);
+    }
+  }
+
+  async renameTpl(tpl: ProjectTemplate) {
+    const next = prompt('Rename template', tpl.name);
+    if (!next?.trim() || next.trim() === tpl.name) return;
+    this.tplBusy.set(true);
+    try {
+      await this.s.renameTemplate(tpl.id, next.trim());
+    } catch (e) {
+      this.tplNote.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.tplBusy.set(false);
+    }
+  }
+
+  async deleteTpl(tpl: ProjectTemplate) {
+    if (!confirm(`Delete template "${tpl.name}"?`)) return;
+    this.tplBusy.set(true);
+    try {
+      await this.s.deleteTemplate(tpl.id);
+    } catch (e) {
+      this.tplNote.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.tplBusy.set(false);
+    }
+  }
+
   openShortcuts() {
     this.recordingId.set(null);
     this.pendingConflict.set(null);
@@ -338,7 +569,9 @@ export class EditorComponent {
     this.recordingId.set(null);
     this.pendingConflict.set(null);
     this.shortcuts.applyProfile(id);
-    this.shortcutNote.set(`Loaded ${this.shortcuts.profiles.find((p) => p.id === id)?.name} keymap.`);
+    this.shortcutNote.set(
+      `Loaded ${this.shortcuts.profiles.find((p) => p.id === id)?.name} keymap.`,
+    );
   }
 
   resolveConflict(replace: boolean) {
@@ -379,12 +612,18 @@ export class EditorComponent {
   }
 
   ngOnInit() {
-    void this.s.open(this.route.snapshot.paramMap.get('id')!);
+    const id = this.route.snapshot.paramMap.get('id')!;
+    const tplId = this.route.snapshot.queryParamMap.get('template');
+    void this.s.open(id, tplId);
   }
 
   @HostListener('window:keydown', ['$event'])
   key(e: KeyboardEvent) {
-    // Intercept keystrokes when actively recording a new binding
+    if (this.s.templatesModal()) {
+      if (e.key === 'Escape') this.s.templatesModal.set(false);
+      return;
+    }
+
     const rec = this.recordingId();
     if (rec && this.s.help()) {
       e.preventDefault();

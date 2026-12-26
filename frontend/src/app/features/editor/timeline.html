@@ -1,5 +1,59 @@
 <section class="timeline" [style.height.px]="height()">
   <div class="resize" (pointerdown)="resize($event)"></div>
+
+  <!-- M6: Multi-Timeline Sequence Tab Bar -->
+  <div class="nc-seq-bar">
+    <small class="nc-seq-title">TIMELINES</small>
+    <div class="nc-seq-tabs">
+      @for (tl of s.timelines(); track tl.id) {
+        <div
+          class="nc-seq-tab"
+          [class.on]="tl.id === s.activeTimelineId()"
+          (click)="s.switchTimeline(tl.id)"
+          (dblclick)="s.renameTimeline(tl.id)"
+          title="Click to switch · Double-click to rename"
+        >
+          <span class="nc-seq-name">{{ tl.name }}</span>
+          <small class="nc-seq-aspect">{{ tl.data.aspect }}</small>
+          <button
+            type="button"
+            class="nc-seq-act"
+            title="Rename timeline"
+            (click)="$event.stopPropagation(); s.renameTimeline(tl.id)"
+          >
+            ✎
+          </button>
+          <button
+            type="button"
+            class="nc-seq-act"
+            title="Duplicate timeline"
+            (click)="$event.stopPropagation(); s.duplicateTimeline(tl.id)"
+          >
+            ⧉
+          </button>
+          @if (s.timelines().length > 1) {
+            <button
+              type="button"
+              class="nc-seq-act"
+              title="Delete timeline"
+              (click)="$event.stopPropagation(); s.deleteTimeline(tl.id)"
+            >
+              ×
+            </button>
+          }
+        </div>
+      }
+    </div>
+    <button
+      type="button"
+      class="nc-seq-add"
+      title="Create a new sequence timeline in this project"
+      (click)="s.addTimeline()"
+    >
+      + Timeline
+    </button>
+  </div>
+
   <div class="bar">
     @for (t of tools; track t) {
       <button [class.on]="s.tool() === t" (click)="s.tool.set(t)">
@@ -10,6 +64,7 @@
     <button (click)="s.marker()">⚑ Marker</button>
     <button (click)="s.split()">Split</button>
     <button (click)="s.remove()">Delete</button>
+    <button title="Rename selected clip" (click)="s.renameSelectedClip()">✎ Clip</button>
     <button
       [class.on]="silenceOpen() || silenceOverlays().length > 0"
       title="Detect and ripple-remove silent pauses from V1"
@@ -99,8 +154,12 @@
     <div class="labels">
       <div class="ruler">TRACKS</div>
       @for (name of tracks; track name; let i = $index) {
-        <div class="row">
-          {{ name }}
+        <div
+          class="row nc-track-lbl"
+          title="Double-click to rename track"
+          (dblclick)="s.renameTrack(i)"
+        >
+          <span class="nc-track-name">{{ s.trackName(i) }}</span>
           @if (i >= 2) {
             @for (k of mix; track k) {
               <button [class.on]="s.state().tracks[i - 2][k]" (click)="toggle(i - 2, k)">
@@ -108,7 +167,7 @@
               </button>
             }
           } @else {
-            <small>{{ i ? 'Titles' : 'Picture' }}</small>
+            <small>{{ i ? 'Titles' : 'Pic' }}</small>
           }
         </div>
       }
@@ -176,7 +235,6 @@
           </div>
         }
 
-        <!-- Live Silence Cut-Zone Preview Overlays on V1 & A1 -->
         @for (ov of silenceOverlays(); track $index) {
           <div
             class="nc-silence-zone"
