@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="favBase" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2b2e3d" />
+      <stop offset="48%" stop-color="#13151f" />
+      <stop offset="100%" stop-color="#08090e" />
+    </linearGradient>
+    <radialGradient id="favGlow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(46 44) rotate(-135) scale(40)">
+      <stop offset="0%" stop-color="#0a84ff" stop-opacity="0.45" />
+      <stop offset="100%" stop-color="#0a84ff" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="favRim" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.72" />
+      <stop offset="32%" stop-color="#ffffff" stop-opacity="0.18" />
+      <stop offset="68%" stop-color="#64b5ff" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.42" />
+    </linearGradient>
+    <linearGradient id="favBeam" x1="19" y1="16" x2="45" y2="39" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8ae0ff" />
+      <stop offset="50%" stop-color="#2997ff" />
+      <stop offset="100%" stop-color="#0a66ff" />
+    </linearGradient>
+    <linearGradient id="favBar" x1="17" y1="46" x2="37" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="100%" stop-color="#cde4ff" />
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#favBase)" />
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#favGlow)" />
+  <path d="M16 5.5H48C53.5 5.5 58 9.5 58 15C46 11.2 18 11.2 6 15C6 9.5 10.5 5.5 16 5.5Z" fill="#ffffff" fill-opacity="0.12" />
+  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="15.25" stroke="url(#favRim)" stroke-width="1.5" />
+  
+  <rect x="17" y="15" width="7" height="25" rx="3.5" fill="#ffffff" fill-opacity="0.95" />
+  <rect x="40" y="15" width="7" height="25" rx="3.5" fill="#e6eeff" fill-opacity="0.88" />
+  <path d="M20.5 18.5L43.5 36.5" stroke="url(#favBeam)" stroke-width="7" stroke-linecap="round" />
+  <circle cx="20.5" cy="18.5" r="2.1" fill="#ffffff" fill-opacity="0.95" />
+  
+  <rect x="17" y="46" width="20" height="4.5" rx="2.25" fill="url(#favBar)" />
+  <rect x="40" y="46" width="7" height="4.5" rx="2.25" fill="#38a3ff" />
+</svg>
