@@ -2350,3 +2350,288 @@ nc-peak canvas {
     animation-duration: 0.01ms !important;
   }
 }
+
+/* ==========================================================================
+   M2: CLEAR LIQUID GLASS FONT PICKER & MOTION PILLS
+   ========================================================================== */
+.nc-sublabel {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: var(--v-tertiary);
+  margin: 6px 0 4px;
+}
+
+.nc-pill-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.nc-pill-grid button {
+  margin: 0;
+  padding: 3px 9px;
+  min-height: 24px;
+  font-size: 11px;
+  border-radius: 999px;
+  text-transform: capitalize;
+}
+
+.nc-font-picker {
+  margin: 2px 0 8px;
+  border-radius: 13px;
+  border: 0.5px solid rgba(255, 255, 255, 0.18);
+  background: linear-gradient(
+    165deg,
+    rgba(255, 255, 255, 0.1) 0%,
+    rgba(10, 12, 20, 0.48) 100%
+  );
+  box-shadow: inset 0 1px 0.6px rgba(255, 255, 255, 0.24);
+  overflow: hidden;
+  transition: border-color 220ms ease, box-shadow 240ms ease;
+}
+
+.nc-font-picker.open {
+  border-color: rgba(130, 198, 255, 0.48);
+  box-shadow:
+    inset 0 1px 0.8px rgba(255, 255, 255, 0.34),
+    0 12px 28px rgba(0, 0, 0, 0.42),
+    0 0 20px rgba(10, 132, 255, 0.12);
+}
+
+.nc-font-trigger {
+  width: 100%;
+  margin: 0 !important;
+  padding: 8px 10px !important;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border: none !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  text-align: left;
+}
+
+.nc-font-trigger-name {
+  flex: 1;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nc-font-badge {
+  font-family: 'Spline Sans Mono', monospace;
+  font-size: 9.5px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  color: #d8ecff;
+  background: rgba(10, 132, 255, 0.24);
+  border: 0.5px solid rgba(130, 198, 255, 0.45);
+}
+
+.nc-font-chevron {
+  font-size: 18px;
+  color: var(--v-secondary);
+  transition: transform 320ms var(--spring-bounce);
+}
+
+.nc-font-picker.open .nc-font-chevron {
+  transform: rotate(180deg);
+  color: #ffffff;
+}
+
+.nc-font-drawer {
+  padding: 8px;
+  border-top: 0.5px solid rgba(255, 255, 255, 0.14);
+  background: rgba(8, 10, 17, 0.45);
+  animation: detailsContentIn 280ms var(--spring-settle) both;
+}
+
+.nc-font-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 3px;
+  padding: 3px;
+  margin-bottom: 6px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.32);
+  border: 0.5px solid rgba(255, 255, 255, 0.12);
+}
+
+.nc-font-tabs button {
+  margin: 0 !important;
+  padding: 4px 4px !important;
+  min-height: 23px !important;
+  font-size: 10.5px !important;
+  border-radius: 7px !important;
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--v-secondary);
+}
+
+.nc-font-tabs button.on {
+  background: linear-gradient(180deg, rgba(10, 132, 255, 0.46), rgba(10, 132, 255, 0.22)) !important;
+  border-color: rgba(135, 202, 255, 0.58) !important;
+  color: #ffffff !important;
+}
+
+.nc-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 4px 0;
+}
+
+.nc-chip-label {
+  font-size: 9.5px !important;
+  margin-right: 2px;
+}
+
+.nc-mini-chip {
+  margin: 0 !important;
+  padding: 2px 7px !important;
+  min-height: 20px !important;
+  font-size: 10px !important;
+  border-radius: 999px !important;
+}
+
+.nc-font-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 3px 2px 5px;
+}
+
+.nc-font-list {
+  max-height: 215px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-right: 2px;
+}
+
+.nc-font-row-wrap {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.nc-font-row-wrap .nc-font-row {
+  flex: 1;
+}
+
+.nc-font-row {
+  width: 100%;
+  margin: 0 !important;
+  padding: 6px 9px !important;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-radius: 9px !important;
+  text-align: left;
+  background: rgba(255, 255, 255, 0.05) !important;
+  border: 0.5px solid rgba(255, 255, 255, 0.11) !important;
+}
+
+.nc-font-row:hover {
+  background: rgba(255, 255, 255, 0.12) !important;
+  border-color: rgba(255, 255, 255, 0.28) !important;
+}
+
+.nc-font-row.on {
+  background: linear-gradient(180deg, rgba(10, 132, 255, 0.36), rgba(10, 132, 255, 0.16)) !important;
+  border-color: rgba(135, 202, 255, 0.62) !important;
+}
+
+.nc-font-row-col {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+}
+
+.nc-font-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.nc-font-sample {
+  font-size: 13px;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nc-font-sub {
+  font-size: 9.5px !important;
+  color: var(--v-tertiary) !important;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nc-font-tag {
+  flex: none;
+  font-family: 'Spline Sans Mono', monospace;
+  font-size: 9px;
+  text-transform: uppercase;
+  padding: 1px 6px;
+  border-radius: 999px;
+  color: var(--v-secondary);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.nc-font-del {
+  margin: 0 !important;
+  padding: 0 8px !important;
+  border-radius: 9px !important;
+  font-size: 14px !important;
+}
+
+.nc-font-more {
+  width: 100%;
+  margin: 3px 0 0 !important;
+  padding: 6px !important;
+  font-size: 11px !important;
+  border-radius: 9px !important;
+}
+
+.nc-font-empty {
+  padding: 12px 8px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--v-secondary);
+}
+
+.nc-font-footer {
+  display: flex;
+  gap: 6px;
+  margin-top: 7px;
+  padding-top: 7px;
+  border-top: 0.5px solid rgba(255, 255, 255, 0.12);
+}
+
+.nc-font-footer button {
+  flex: 1;
+  margin: 0 !important;
+  font-size: 11px !important;
+}
+
+.nc-font-notice {
+  margin: 4px 0 6px !important;
+  font-size: 11px !important;
+  color: #ffd66b !important;
+}

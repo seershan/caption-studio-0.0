@@ -1,13 +1,22 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { CaptionStyle, PRESET_DEFAULTS } from '../../core/models/style.model';
-import { FontLibrary } from './font-library';
+import { FontLibrary, GoogleFontItem } from './font-library';
 import { Studio } from './studio';
 import { looks, neutral, starters, painted, State, Clip } from './timeline-model';
 import { measure } from './caption-layout';
 import { cube } from './grade';
 import { ExportService } from '../../core/services/export.service';
 import { JobStatus } from '../../core/models/caption.model';
+
+export interface AppleFontPreset {
+  label: string;
+  subtitle: string;
+  cssStack: string;
+  googleFamily: string;
+  variant: string;
+}
+
 @Component({
   selector: 'nc-inspector',
   standalone: true,
@@ -17,12 +26,15 @@ import { JobStatus } from '../../core/models/caption.model';
 export class Inspector {
   s = inject(Studio);
   service = inject(ExportService);
+  readonly fonts = inject(FontLibrary);
+
   tabs = ['Caption', 'Color', 'Video', 'Audio', 'Export'];
   icons = ['subtitles', 'palette', 'movie', 'volume_up', 'ios_share'];
   style = computed(() => this.s.state().style);
   patchStyle = (p: Partial<CaptionStyle>) => this.s.patch(p);
   isRendering = signal(false);
   job = signal<JobStatus | null>(null);
+
   colors = [
     'textColor',
     'highlightColor',
@@ -34,6 +46,228 @@ export class Inspector {
   starters = Object.entries(starters);
   looks = Object.keys(looks);
   animations = Object.values(PRESET_DEFAULTS);
+
+  // Clear Liquid Glass Font Picker state
+  fontPickerOpen = signal(false);
+  fontTab = signal<'google' | 'apple' | 'local' | 'system'>('google');
+  fontQuery = signal('');
+  fontCategory = signal<'all' | 'sans-serif' | 'serif' | 'display' | 'monospace' | 'handwriting'>(
+    'all',
+  );
+  fontVariant = signal<'regular' | '600' | '700' | 'italic'>('700');
+  googleLimit = signal(24);
+  installingKey = signal('');
+  busy = signal(false);
+  notice = signal('');
+
+  readonly fontCategories = [
+    { id: 'all', label: 'All' },
+    { id: 'sans-serif', label: 'Sans' },
+    { id: 'display', label: 'Display' },
+    { id: 'serif', label: 'Serif' },
+    { id: 'monospace', label: 'Mono' },
+    { id: 'handwriting', label: 'Script' },
+  ] as const;
+
+  readonly fontWeights = [
+    { id: 'regular', label: 'Regular' },
+    { id: '600', label: 'Semi' },
+    { id: '700', label: 'Bold' },
+    { id: 'italic', label: 'Italic' },
+  ] as const;
+
+  readonly appleFonts: AppleFontPreset[] = [
+    {
+      label: 'SF Pro Display',
+      subtitle: 'macOS Display · FFmpeg via Inter Bold',
+      cssStack: "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', sans-serif",
+      googleFamily: 'Inter',
+      variant: '700',
+    },
+    {
+      label: 'SF Pro Text',
+      subtitle: 'macOS Clean Sans · FFmpeg via Inter',
+      cssStack: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', sans-serif",
+      googleFamily: 'Inter',
+      variant: 'regular',
+    },
+    {
+      label: 'SF Pro Rounded',
+      subtitle: 'macOS Soft Rounded · FFmpeg via Nunito',
+      cssStack: "ui-rounded, 'SF Pro Rounded', 'Nunito', sans-serif",
+      googleFamily: 'Nunito',
+      variant: '700',
+    },
+    {
+      label: 'SF Mono',
+      subtitle: 'macOS Code Mono · FFmpeg via JetBrains Mono',
+      cssStack: "ui-monospace, 'SF Mono', 'JetBrains Mono', monospace",
+      googleFamily: 'JetBrains Mono',
+      variant: '600',
+    },
+    {
+      label: 'New York',
+      subtitle: 'macOS Editorial Serif · FFmpeg via Newsreader',
+      cssStack: "ui-serif, 'New York', 'Newsreader', Georgia, serif",
+      googleFamily: 'Newsreader',
+      variant: '600',
+    },
+  ];
+
+  readonly systemFonts = [
+    'Impact, Arial Black, sans-serif',
+    'Arial, sans-serif',
+    'Arial Black, sans-serif',
+    'Georgia, serif',
+    'Verdana, sans-serif',
+    'Times New Roman, serif',
+  ];
+
+  activeFontFace = computed(() => {
+    const id = this.style().fontId;
+    if (!id) return null;
+    return this.fonts.faces().find((f) => f.id === id) || null;
+  });
+
+  activeFontLabel = computed(() => {
+    const face = this.activeFontFace();
+    if (face) return face.label || face.name;
+    const raw = this.style().fontFamily || 'Arial';
+    return raw.split(',')[0].replace(/['"]/g, '').trim();
+  });
+
+  activeFontBadge = computed(() => {
+    const face = this.activeFontFace();
+    if (face) {
+      if (face.source === 'apple') return 'Apple';
+      if (face.source === 'google') return 'Google';
+      return 'Local';
+    }
+    const raw = (this.style().fontFamily || '').toLowerCase();
+    if (raw.includes('sf pro') || raw.includes('sf mono') || raw.includes('new york')) {
+      return 'Apple';
+    }
+    return 'System';
+  });
+
+  filteredGoogleAll = computed(() => {
+    const q = this.fontQuery().trim().toLowerCase();
+    const cat = this.fontCategory();
+    return this.fonts.googleFonts().filter((item) => {
+      if (cat !== 'all' && item.category !== cat) return false;
+      if (q && !item.family.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  });
+
+  visibleGoogleFonts = computed(() => this.filteredGoogleAll().slice(0, this.googleLimit()));
+
+  constructor() {
+    // Load live Google Font CSS previews whenever the visible rows change
+    effect(() => {
+      if (!this.fontPickerOpen()) return;
+      const tab = this.fontTab();
+      if (tab === 'google') {
+        const list = this.visibleGoogleFonts().map((f) => f.family);
+        if (list.length) this.fonts.preloadPreviews(list);
+      } else if (tab === 'apple') {
+        this.fonts.preloadPreviews(this.appleFonts.map((a) => a.googleFamily));
+      }
+    });
+  }
+
+  async toggleFontPicker() {
+    const next = !this.fontPickerOpen();
+    this.fontPickerOpen.set(next);
+    if (next) {
+      this.notice.set('');
+      try {
+        await Promise.all([this.fonts.refresh(), this.fonts.loadGoogleCatalog()]);
+      } catch (e) {
+        this.notice.set(e instanceof Error ? e.message : String(e));
+      }
+    }
+  }
+
+  setFontQuery(q: string) {
+    this.fontQuery.set(q);
+    this.googleLimit.set(24);
+  }
+
+  setFontCategory(cat: 'all' | 'sans-serif' | 'serif' | 'display' | 'monospace' | 'handwriting') {
+    this.fontCategory.set(cat);
+    this.googleLimit.set(24);
+  }
+
+  showMoreGoogle() {
+    this.googleLimit.update((n) => n + 30);
+  }
+
+  async selectGoogleFont(item: GoogleFontItem | string) {
+    const family = typeof item === 'string' ? item.trim() : item.family;
+    if (!family) return;
+    const requestedVariant = this.fontVariant();
+    const available = typeof item === 'string' ? [] : item.variants;
+    const variant =
+      !available.length || available.includes(requestedVariant)
+        ? requestedVariant
+        : available.includes('700')
+          ? '700'
+          : available[0] || 'regular';
+
+    this.notice.set('');
+    this.busy.set(true);
+    this.installingKey.set(family);
+    try {
+      const face = await this.fonts.installGoogle(family, variant, 'google', family);
+      await this.choose(face.id);
+    } catch (e) {
+      this.notice.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.busy.set(false);
+      this.installingKey.set('');
+    }
+  }
+
+  async selectAppleFont(preset: AppleFontPreset) {
+    this.notice.set('');
+    this.busy.set(true);
+    this.installingKey.set(preset.label);
+    try {
+      const face = await this.fonts.installGoogle(
+        preset.googleFamily,
+        preset.variant,
+        'apple',
+        preset.label,
+      );
+      await this.choose(face.id);
+    } catch {
+      // Offline fallback: apply native Apple stack directly
+      await this.choose(preset.cssStack);
+      this.notice.set(`Offline: using native ${preset.label} system stack.`);
+    } finally {
+      this.busy.set(false);
+      this.installingKey.set('');
+    }
+  }
+
+  async deleteLocalFont(id: string, ev: Event) {
+    ev.stopPropagation();
+    if (!confirm('Delete this local font for every project?')) return;
+    this.busy.set(true);
+    try {
+      const wasActive = this.style().fontId === id;
+      await this.fonts.remove(id);
+      if (wasActive) {
+        await this.choose(this.systemFonts[1]);
+      }
+    } catch (e) {
+      this.notice.set(e instanceof Error ? e.message : String(e));
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
   videoFields = [
     ['speed', 0.25, 4, 0.05],
     ['zoom', 1, 3, 0.01],
@@ -177,17 +411,7 @@ export class Inspector {
     const j = this.job();
     if (j) this.service.cancelRender(j.id).subscribe({ error: this.s.fail });
   }
-  readonly fonts = inject(FontLibrary);
-  readonly systemFonts = [
-    'Impact, Arial Black, sans-serif',
-    'Arial, sans-serif',
-    'Arial Black, sans-serif',
-    'Georgia, serif',
-    'Verdana, sans-serif',
-    'Times New Roman, serif',
-  ];
-  busy = signal(false);
-  notice = signal('');
+
   readonly sliders = (
     [
       ['x', 'Horizontal', 0, 100, 0.1, true],
@@ -203,6 +427,7 @@ export class Inspector {
       ['radius', 'Corner radius', 0, 80, 1, false],
     ] as const
   ).map(([key, label, min, max, step, percent]) => ({ key, label, min, max, step, percent }));
+
   value(key: keyof CaptionStyle) {
     const factor = this.sliders.find((r) => r.key === key)?.percent ? 100 : 1;
     return Number((Number(this.style()[key]) * factor).toFixed(2));
@@ -227,10 +452,10 @@ export class Inspector {
     this.notice.set('');
     this.busy.set(true);
     try {
-      const fontId = this.systemFonts.includes(value) ? null : value;
+      const fontId = /^[a-f0-9]{64}$/.test(value) ? value : null;
       this.patchStyle({ fontId, fontFamily: fontId ? await this.fonts.use(fontId) : value });
     } catch (e) {
-      this.notice.set(String(e));
+      this.notice.set(e instanceof Error ? e.message : String(e));
     } finally {
       this.busy.set(false);
     }
@@ -243,7 +468,7 @@ export class Inspector {
     try {
       await this.choose(await this.fonts.upload(file));
     } catch (e) {
-      this.notice.set(String(e));
+      this.notice.set(e instanceof Error ? e.message : String(e));
     } finally {
       this.busy.set(false);
     }
@@ -256,7 +481,7 @@ export class Inspector {
       await this.fonts.remove(id);
       await this.choose(this.systemFonts[1]);
     } catch (e) {
-      this.notice.set(String(e));
+      this.notice.set(e instanceof Error ? e.message : String(e));
     } finally {
       this.busy.set(false);
     }

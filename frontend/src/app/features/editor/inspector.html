@@ -18,36 +18,254 @@
     @case ('Caption') {
       <details open>
         <summary>Typography</summary>
-        <select
-          aria-label="Animation"
-          [ngModel]="style().preset"
-          (ngModelChange)="patchStyle({ preset: $event })"
-        >
+
+        <!-- Motion Preset Pills -->
+        <div class="nc-sublabel">Animation</div>
+        <div class="nc-pill-grid">
           @for (a of animations; track a.preset) {
-            <option [value]="a.preset">{{ a.preset }}</option>
+            <button
+              type="button"
+              [class.on]="style().preset === a.preset"
+              (click)="patchStyle({ preset: a.preset })"
+            >
+              {{ a.preset }}
+            </button>
           }
-        </select>
-        <select
-          aria-label="Font"
-          [disabled]="busy()"
-          [ngModel]="style().fontId || style().fontFamily"
-          (ngModelChange)="choose($event)"
-        >
-          @for (f of systemFonts; track f) {
-            <option [value]="f">{{ f.split(',')[0] }}</option>
+        </div>
+
+        <!-- Expandable Clear Liquid Glass Font Picker -->
+        <div class="nc-sublabel">Font Family</div>
+        <div class="nc-font-picker" [class.open]="fontPickerOpen()">
+          <button
+            type="button"
+            class="nc-font-trigger"
+            [disabled]="busy()"
+            (click)="toggleFontPicker()"
+          >
+            <span class="nc-font-trigger-name" [style.font-family]="style().fontFamily">
+              {{ activeFontLabel() }}
+            </span>
+            <span class="nc-font-badge">{{ activeFontBadge() }}</span>
+            <span class="material-symbols-outlined nc-font-chevron">expand_more</span>
+          </button>
+
+          @if (fontPickerOpen()) {
+            <div class="nc-font-drawer">
+              <!-- Picker Tabs -->
+              <div class="nc-font-tabs">
+                <button
+                  type="button"
+                  [class.on]="fontTab() === 'google'"
+                  (click)="fontTab.set('google')"
+                >
+                  Google
+                </button>
+                <button
+                  type="button"
+                  [class.on]="fontTab() === 'apple'"
+                  (click)="fontTab.set('apple')"
+                >
+                  Apple
+                </button>
+                <button
+                  type="button"
+                  [class.on]="fontTab() === 'local'"
+                  (click)="fontTab.set('local')"
+                >
+                  My ({{ fonts.faces().length }})
+                </button>
+                <button
+                  type="button"
+                  [class.on]="fontTab() === 'system'"
+                  (click)="fontTab.set('system')"
+                >
+                  System
+                </button>
+              </div>
+
+              @switch (fontTab()) {
+                @case ('google') {
+                  <input
+                    type="text"
+                    placeholder="Search Google Fonts (e.g. Bebas Neue, Inter)..."
+                    [ngModel]="fontQuery()"
+                    (ngModelChange)="setFontQuery($event)"
+                  />
+
+                  <div class="nc-chip-row">
+                    @for (c of fontCategories; track c.id) {
+                      <button
+                        type="button"
+                        class="nc-mini-chip"
+                        [class.on]="fontCategory() === c.id"
+                        (click)="setFontCategory(c.id)"
+                      >
+                        {{ c.label }}
+                      </button>
+                    }
+                  </div>
+
+                  <div class="nc-chip-row">
+                    <small class="nc-chip-label">Weight</small>
+                    @for (w of fontWeights; track w.id) {
+                      <button
+                        type="button"
+                        class="nc-mini-chip"
+                        [class.on]="fontVariant() === w.id"
+                        (click)="fontVariant.set(w.id)"
+                      >
+                        {{ w.label }}
+                      </button>
+                    }
+                  </div>
+
+                  <div class="nc-font-meta">
+                    <small>
+                      {{ filteredGoogleAll().length }}
+                      {{ fonts.googleSource() === 'api' ? 'Google Fonts API' : 'curated' }}
+                    </small>
+                    @if (!fonts.hasGoogleApiKey()) {
+                      <small title="Add GOOGLE_FONTS_API_KEY in backend/.env to browse all 1,700+ fonts">
+                        + Any name works
+                      </small>
+                    }
+                  </div>
+
+                  <div class="nc-font-list">
+                    @if (fonts.loadingCatalog()) {
+                      <div class="nc-font-empty">Loading Google Fonts…</div>
+                    } @else {
+                      @for (g of visibleGoogleFonts(); track g.family) {
+                        <button
+                          type="button"
+                          class="nc-font-row"
+                          [class.on]="activeFontFace()?.googleFamily === g.family"
+                          [disabled]="busy()"
+                          (click)="selectGoogleFont(g)"
+                        >
+                          <span class="nc-font-sample" [style.font-family]="'\'' + g.family + '\', sans-serif'">
+                            {{ g.family }}
+                          </span>
+                          <span class="nc-font-tag">
+                            @if (installingKey() === g.family) {
+                              Downloading…
+                            } @else if (g.installedId) {
+                              Saved
+                            } @else {
+                              {{ g.category }}
+                            }
+                          </span>
+                        </button>
+                      }
+                      @if (filteredGoogleAll().length > visibleGoogleFonts().length) {
+                        <button type="button" class="nc-font-more" (click)="showMoreGoogle()">
+                          Load more ({{ filteredGoogleAll().length - visibleGoogleFonts().length }} left)
+                        </button>
+                      }
+                      @if (!visibleGoogleFonts().length && fontQuery().trim()) {
+                        <button
+                          type="button"
+                          class="nc-font-more primary"
+                          [disabled]="busy()"
+                          (click)="selectGoogleFont(fontQuery())"
+                        >
+                          Install "{{ fontQuery().trim() }}" from Google Fonts
+                        </button>
+                      }
+                    }
+                  </div>
+                }
+
+                @case ('apple') {
+                  <div class="nc-font-list">
+                    @for (a of appleFonts; track a.label) {
+                      <button
+                        type="button"
+                        class="nc-font-row nc-font-row-col"
+                        [class.on]="activeFontLabel() === a.label"
+                        [disabled]="busy()"
+                        (click)="selectAppleFont(a)"
+                      >
+                        <div class="nc-font-row-top">
+                          <span class="nc-font-sample" [style.font-family]="a.cssStack">
+                            {{ a.label }}
+                          </span>
+                          <span class="nc-font-tag">
+                            {{ installingKey() === a.label ? 'Installing…' : 'macOS' }}
+                          </span>
+                        </div>
+                        <small class="nc-font-sub">{{ a.subtitle }}</small>
+                      </button>
+                    }
+                  </div>
+                }
+
+                @case ('local') {
+                  <div class="nc-font-list">
+                    @for (f of fonts.faces(); track f.id) {
+                      <div class="nc-font-row-wrap">
+                        <button
+                          type="button"
+                          class="nc-font-row"
+                          [class.on]="style().fontId === f.id"
+                          [disabled]="busy()"
+                          (click)="choose(f.id)"
+                        >
+                          <span class="nc-font-sample">{{ f.label || f.name }}</span>
+                          <span class="nc-font-tag">{{ f.source || 'local' }}</span>
+                        </button>
+                        <button
+                          type="button"
+                          class="nc-font-del"
+                          title="Delete local font"
+                          (click)="deleteLocalFont(f.id, $event)"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    } @empty {
+                      <div class="nc-font-empty">
+                        No downloaded or uploaded fonts yet. Pick any Google Font or upload a .TTF/.OTF.
+                      </div>
+                    }
+                  </div>
+                }
+
+                @case ('system') {
+                  <div class="nc-font-list">
+                    @for (f of systemFonts; track f) {
+                      <button
+                        type="button"
+                        class="nc-font-row"
+                        [class.on]="!style().fontId && style().fontFamily === f"
+                        [disabled]="busy()"
+                        (click)="choose(f)"
+                      >
+                        <span class="nc-font-sample" [style.font-family]="f">
+                          {{ f.split(',')[0] }}
+                        </span>
+                        <span class="nc-font-tag">System</span>
+                      </button>
+                    }
+                  </div>
+                }
+              }
+
+              <div class="nc-font-footer">
+                <input hidden #file type="file" accept=".ttf,.otf" (change)="upload(file)" />
+                <button type="button" (click)="file.click()">+ Upload .TTF / .OTF</button>
+                @if (style().fontId) {
+                  <button type="button" (click)="removeFont()">Delete active</button>
+                }
+              </div>
+            </div>
           }
-          @for (f of fonts.faces(); track f.id) {
-            <option [value]="f.id">{{ f.name }}</option>
-          }
-        </select>
-        <input hidden #file type="file" accept=".ttf,.otf" (change)="upload(file)" />
-        <button (click)="file.click()">+ TTF / OTF</button>
-        @if (style().fontId) {
-          <button (click)="removeFont()">Delete font</button>
-        }
+        </div>
+
         @if (notice()) {
-          <p>{{ notice() }}</p>
+          <p class="nc-font-notice">{{ notice() }}</p>
         }
+
         <label
           >Size<input
             type="range"
@@ -78,6 +296,7 @@
           }
         </div>
       </details>
+
       <details open>
         <summary>Smart emphasis</summary>
         <input
@@ -114,6 +333,7 @@
           /><code>{{ style().emphasisScale }}</code></label
         >
       </details>
+
       <details open>
         <summary>Position &amp; finish</summary>
         @for (p of ['top', 'center', 'bottom']; track p) {
@@ -133,6 +353,7 @@
           >
         }
       </details>
+
       <h4>Saved styles</h4>
       <button (click)="store()">+ Save current style</button>
       @for (p of s.presets(); track p.id) {
