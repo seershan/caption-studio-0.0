@@ -1,23 +1,57 @@
 export type AnimationPreset = 'bold_kinetic' | 'karaoke' | 'cinematic' | 'pop';
 export type CaptionPlacement = 'bottom' | 'center' | 'top';
 
+export interface Layout {
+  width: number;
+  height: number;
+  fit: number;
+  points: [number, number][];
+}
+
 export interface CaptionStyle {
+  layouts?: Layout[];
+  fontId: string | null;
+  x: number;
+  y: number;
+  textOpacity: number;
+  strokeOpacity: number;
+  shadow: number;
+  shadowOpacity: number;
+  shadowColor: string;
+  spacing: number;
+  padding: number;
+  radius: number;
   preset: AnimationPreset;
   fontFamily: string;
-  fontSize: number;          // px in preview (scaled on export)
+  fontSize: number; // design units per 480 short-edge units
   textColor: string;
   highlightColor: string;
   strokeColor: string;
-  strokeWidth: number;       // px
+  strokeWidth: number; // px
   showBackground: boolean;
   bgColor: string;
-  bgOpacity: number;         // 0 to 1
+  bgOpacity: number; // 0 to 1
   placement: CaptionPlacement;
   uppercase: boolean;
 }
 
+const canvasDefaults = {
+  fontId: null,
+  x: 0.5,
+  y: 0.82,
+  textOpacity: 1,
+  strokeOpacity: 1,
+  shadow: 2,
+  shadowOpacity: 0.6,
+  shadowColor: '#000000',
+  spacing: 0,
+  padding: 10,
+  radius: 16,
+};
+
 export const PRESET_DEFAULTS: Record<AnimationPreset, CaptionStyle> = {
   bold_kinetic: {
+    ...canvasDefaults,
     preset: 'bold_kinetic',
     fontFamily: 'Impact, Arial Black, sans-serif',
     fontSize: 34,
@@ -32,8 +66,9 @@ export const PRESET_DEFAULTS: Record<AnimationPreset, CaptionStyle> = {
     uppercase: true,
   },
   karaoke: {
+    ...canvasDefaults,
     preset: 'karaoke',
-    fontFamily: 'Inter, system-ui, sans-serif',
+    fontFamily: 'Arial, sans-serif',
     fontSize: 30,
     textColor: '#FFFFFF',
     highlightColor: '#22C55E',
@@ -46,6 +81,7 @@ export const PRESET_DEFAULTS: Record<AnimationPreset, CaptionStyle> = {
     uppercase: false,
   },
   cinematic: {
+    ...canvasDefaults,
     preset: 'cinematic',
     fontFamily: 'Georgia, serif',
     fontSize: 26,
@@ -60,7 +96,9 @@ export const PRESET_DEFAULTS: Record<AnimationPreset, CaptionStyle> = {
     uppercase: false,
   },
   pop: {
+    ...canvasDefaults,
     preset: 'pop',
+    y: 0.5,
     fontFamily: 'Arial Black, sans-serif',
     fontSize: 34,
     textColor: '#FFFFFF',

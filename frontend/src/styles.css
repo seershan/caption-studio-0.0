@@ -1,3 +1,22 @@
+@import "material-symbols/outlined.css";
+@font-face {
+  font-family: "Mulish";
+  src: url("@fontsource-variable/mulish/files/mulish-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Instrument Sans";
+  src: url("@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Spline Sans Mono";
+  src: url("@fontsource-variable/spline-sans-mono/files/spline-sans-mono-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
 @config "../tailwind.config.js";
 @tailwind base;
 @tailwind components;

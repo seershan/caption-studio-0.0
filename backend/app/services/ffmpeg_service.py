@@ -56,126 +56,116 @@ def resolve_dimensions(
     return w, h
 
 
-def clean_font_name(font_family: str) -> str:
-    return font_family.split(",")[0].strip().strip("'\"") or "Arial"
+def rounded_box(width, height, radius):
+    w, h = round(width), round(height)
+    r = round(min(radius, w / 2, h / 2))
+    a = round(r * 0.448)
+    return (f"m {r} 0 l {w-r} 0 b {w-a} 0 {w} {a} {w} {r} "
+            f"l {w} {h-r} b {w} {h-a} {w-a} {h} {w-r} {h} "
+            f"l {r} {h} b {a} {h} 0 {h-a} 0 {h-r} "
+            f"l 0 {r} b 0 {a} {a} 0 {r} 0")
 
 
-def generate_ass_file(
-    ass_path: Path,
-    captions: list[dict],
-    style: dict,
-    video_w: int,
-    video_h: int,
-) -> Path:
-    font_name = clean_font_name(style.get("fontFamily", "Arial"))
-    # Scale preview px (based on ~540px preview height) to actual output resolution
-    scale_factor = video_h / 540.0
-    font_size = max(18, int(round(style.get("fontSize", 34) * scale_factor)))
+def generate_ass_file(ass_path: Path, captions: list, style: dict, video_w: int, video_h: int):
+    from app.routes.fonts import inspect_font, locate
+    from app.schemas.render import CaptionStyleSchema
 
-    primary_color = hex_to_ass_color(style.get("textColor", "#FFFFFF"), 0.0)
-    highlight_color = hex_to_ass_color(style.get("highlightColor", "#FACC15"), 0.0)
-    outline_color = hex_to_ass_color(style.get("strokeColor", "#000000"), 0.0)
+    s = CaptionStyleSchema(**style)
+    family = s.fontFamily.split(",")[0].strip().strip("'\"") or "Arial"
+    weight, italic, correction = 400, 0, 1.15
+    if s.fontId:
+        try:
+            path = locate(s.fontId)
+            info = inspect_font(path.read_bytes(), path.suffix)
+        except Exception as exc:
+            raise ValueError("Selected font unavailable. Upload it again.") from exc
+        family, weight = info["family"], info["weight"]
+        italic, correction = -int(info["italic"]), info["scale"]
 
-    show_bg = style.get("showBackground", False)
-    bg_alpha = 1.0 - float(style.get("bgOpacity", 0.6))
-    back_color = hex_to_ass_color(style.get("bgColor", "#000000"), bg_alpha if show_bg else 0.4)
+    unit = min(video_w, video_h) / 480
+    y = s.y if s.y is not None else {"top": .15, "center": .5, "bottom": .82}[s.placement]
 
-    border_style = 3 if show_bg else 1
-    outline_width = max(1, int(round(style.get("strokeWidth", 3) * (scale_factor * 0.6))))
-    shadow = 0 if show_bg else 2
+    def color(rgb, opacity):
+        return hex_to_ass_color(rgb, 1 - opacity)
 
-    placement = style.get("placement", "bottom")
-    alignment = {"bottom": 2, "center": 5, "top": 8}.get(placement, 2)
-    margin_v = int(video_h * 0.08)
-
+    primary = color(s.textColor, s.textOpacity)
+    outline = color(s.strokeColor, s.strokeOpacity * s.textOpacity)
+    shadow = color(s.shadowColor, s.shadowOpacity * s.textOpacity)
     header = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {video_w}
 PlayResY: {video_h}
-WrapStyle: 0
+WrapStyle: 2
 ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,{font_name},{font_size},{primary_color},{highlight_color},{outline_color},{back_color},-1,0,0,0,100,100,0,0,{border_style},{outline_width},{shadow},{alignment},40,40,{margin_v},1
+Style: Default,{family},32,{primary},{primary},{outline},{shadow},0,{italic},0,0,100,100,0,0,1,0,0,5,0,0,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
+    events = []
 
-    preset = style.get("preset", "bold_kinetic")
-    uppercase = style.get("uppercase", False)
-    events: list[str] = []
+    def emit(layer, start, end, tags, content):
+        if end > start:
+            events.append(f"Dialogue: {layer},{format_ass_time(start)},{format_ass_time(end)},Default,,0,0,0,,{{{tags}}}{content}")
 
-    def fmt_word(t: str) -> str:
-        t = t.replace("{", "").replace("}", "").replace("\n", "\\N")
-        return t.upper() if uppercase else t
+    for i, cap in enumerate(captions):
+        start, end = cap["start"], cap["end"]
+        words = cap.get("words") or [dict(text=cap["text"], start=start, end=end)]
+        layout = s.layouts[i] if i < len(s.layouts) else None
+        if layout and len(layout.points) != len(words):
+            raise ValueError("Caption changed while exporting. Save and retry.")
+        if layout:
+            width, height, fit = layout.width, layout.height, layout.fit
+            points = layout.points
+        else:
+            # Older clients have no canvas metrics. Approximate advances but keep word timing.
+            advances = [max(1, len(word["text"].strip())) * (s.fontSize * .62 + s.spacing) for word in words]
+            gap = s.fontSize * .35
+            total = sum(advances) + gap * (len(words) - 1)
+            fit = min(1, .95 * video_w / unit / (total + 2 * s.padding))
+            width = (total + 2 * s.padding) * fit
+            height = (s.fontSize * 1.25 + s.padding) * fit
+            points = []
+            left = -total / 2
+            for advance in advances:
+                points.append(((left + advance / 2) * fit, 0))
+                left += advance + gap
+        width, height = width * unit, height * unit
+        cx = max(width/2, min(video_w - width/2, s.x * video_w))
+        cy = max(height/2, min(video_h - height/2, y * video_h))
+        k = unit * fit
+        fade = r"\fad(250,250)" if s.preset == "cinematic" else ""
+        if s.showBackground and s.bgOpacity:
+            bg = color(s.bgColor, s.bgOpacity)
+            tags = (rf"\an7\pos({cx-width/2:.2f},{cy-height/2:.2f})\bord0\shad0"
+                    rf"\1c&H{bg[4:]}&\1a&H{bg[2:4]}&{fade}\p1")
+            emit(0, start, end, tags, rounded_box(width, height, s.radius * k))
 
-    for cap in captions:
-        words = cap.get("words") or []
-        cap_start = float(cap["start"])
-        cap_end = float(cap["end"])
-
-        if not words or preset == "cinematic":
-            text = fmt_word(cap["text"])
-            tag = "{\\fad(250,250)}" if preset == "cinematic" else ""
-            events.append(
-                f"Dialogue: 0,{format_ass_time(cap_start)},{format_ass_time(cap_end)},Default,,0,0,0,,{tag}{text}"
-            )
-            continue
-
-        if preset == "karaoke":
-            # Highlight each word sequentially using ASS karaoke \k tags
-            parts = []
-            for w in words:
-                dur_cs = max(5, int(round((float(w["end"]) - float(w["start"])) * 100)))
-                parts.append(f"{{\\k{dur_cs}}}{fmt_word(w['text'])}")
-            # Swap Primary/Secondary so spoken words turn highlightColor
-            line_text = f"{{\\1c{highlight_color}\\2c{primary_color}}}" + " ".join(parts)
-            events.append(
-                f"Dialogue: 0,{format_ass_time(cap_start)},{format_ass_time(cap_end)},Default,,0,0,0,,{line_text}"
-            )
-
-        elif preset == "bold_kinetic":
-            # Cumulative word-by-word pop-in
-            for i, w in enumerate(words):
-                w_start = float(w["start"])
-                w_end = float(words[i + 1]["start"]) if i + 1 < len(words) else cap_end
-                if w_end <= w_start:
-                    w_end = w_start + 0.05
-                shown = []
-                for j in range(i + 1):
-                    wt = fmt_word(words[j]["text"])
-                    if j == i:
-                        shown.append(
-                            f"{{\\c{highlight_color}\\fscx85\\fscy85\\t(0,120,\\fscx105\\fscy105)\\t(120,200,\\fscx100\\fscy100)}}{wt}{{\\r}}"
-                        )
-                    else:
-                        shown.append(wt)
-                events.append(
-                    f"Dialogue: 0,{format_ass_time(w_start)},{format_ass_time(w_end)},Default,,0,0,0,,{' '.join(shown)}"
-                )
-
-        elif preset == "pop":
-            # Show full phrase, bounce-scale the active spoken word
-            for i, w in enumerate(words):
-                w_start = float(w["start"])
-                w_end = float(words[i + 1]["start"]) if i + 1 < len(words) else cap_end
-                if w_end <= w_start:
-                    w_end = w_start + 0.05
-                parts = []
-                for j, token in enumerate(words):
-                    wt = fmt_word(token["text"])
-                    if j == i:
-                        parts.append(
-                            f"{{\\c{highlight_color}\\fscx80\\fscy80\\t(0,110,\\fscx118\\fscy118)\\t(110,200,\\fscx100\\fscy100)}}{wt}{{\\r}}"
-                        )
-                    else:
-                        parts.append(wt)
-                events.append(
-                    f"Dialogue: 0,{format_ass_time(w_start)},{format_ass_time(w_end)},Default,,0,0,0,,{' '.join(parts)}"
-                )
-
+        for w, (dx, dy) in zip(words, points):
+            token = w["text"].strip().replace("\\", "\\\u200b").replace("{", "｛").replace("}", "｝")
+            token = " ".join(token.splitlines())
+            if s.uppercase:
+                token = token.upper()
+            a = max(start, min(end, w["start"]))
+            b = max(a, min(end, w["end"]))
+            base = (rf"\an5\pos({cx+dx*unit:.2f},{cy+dy*unit:.2f})\b{weight}"
+                    rf"\fs{s.fontSize*k*correction:.3f}\fsp{s.spacing*k:.3f}"
+                    rf"\bord{s.strokeWidth*k:.3f}\shad{s.shadow*k:.3f}")
+            if s.preset == "cinematic" or not cap.get("words"):
+                emit(1, start, end, base + fade, token)
+                continue
+            if s.preset != "bold_kinetic":
+                emit(1, start, a, base, token)
+            motion = {
+                "pop": r"\fscx80\fscy80\t(0,110,\fscx118\fscy118)\t(110,200,\fscx100\fscy100)",
+                "bold_kinetic": r"\fscx88\fscy88\t(0,150,\fscx100\fscy100)",
+                "karaoke": r"\fscx112\fscy112",
+            }[s.preset]
+            emit(1, a, b, base + r"\1c&H" + color(s.highlightColor, 1)[4:] + "&" + motion, token)
+            emit(1, b, end, base, token)
     ass_path.write_text(header + "\n".join(events) + "\n", encoding="utf-8")
     return ass_path
 
@@ -195,7 +185,7 @@ def render_video_with_captions(
     vf_chain = (
         f"scale={target_w}:{target_h}:force_original_aspect_ratio=increase,"
         f"crop={target_w}:{target_h},"
-        f"ass={ass_path.name}"
+        f"setsar=1,ass={ass_path.name}:fontsdir=../fonts"
     )
 
     cmd = [
