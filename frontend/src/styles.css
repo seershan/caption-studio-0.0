@@ -2814,3 +2814,63 @@ nc-peak canvas {
   padding-top: 8px;
   border-top: 0.5px solid rgba(255, 255, 255, 0.14);
 }
+
+/* ==========================================================================
+   M4: AI AUTO SILENCE REMOVER BAR & TIMELINE CUT-ZONE PREVIEW
+   ========================================================================== */
+.nc-silence-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 6px 12px;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 69, 58, 0.14) 0%,
+    rgba(16, 18, 28, 0.65) 100%
+  );
+  border-bottom: 0.5px solid rgba(255, 110, 100, 0.28);
+  animation: detailsContentIn 220ms var(--spring-settle) both;
+}
+
+.nc-sil-ctrl {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px !important;
+  font-size: 11px;
+  color: var(--v-label);
+}
+
+.nc-sil-ctrl input[type='range'] {
+  width: 78px !important;
+  min-width: 64px !important;
+  margin-left: 0 !important;
+}
+
+.nc-sil-ctrl code {
+  min-width: 42px !important;
+}
+
+.nc-sil-msg {
+  color: #ffd88a !important;
+  font-size: 10.5px !important;
+  margin-left: auto;
+}
+
+.nc-silence-zone {
+  position: absolute;
+  height: calc((100% - 28px) / 5 - 4px);
+  border-radius: 4px;
+  pointer-events: none;
+  z-index: 2;
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 69, 58, 0.42),
+    rgba(255, 69, 58, 0.42) 5px,
+    rgba(255, 159, 10, 0.24) 5px,
+    rgba(255, 159, 10, 0.24) 10px
+  );
+  border: 0.5px solid rgba(255, 120, 110, 0.72);
+  box-shadow: inset 0 0 8px rgba(255, 69, 58, 0.35);
+}

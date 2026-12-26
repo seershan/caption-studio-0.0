@@ -7,9 +7,18 @@
       </button>
     }
     <button [class.on]="s.snap()" (click)="s.snap.set(!s.snap())">Snap · N</button>
-    <button (click)="s.marker()">⚑ Marker</button><button (click)="s.split()">Split</button
-    ><button (click)="s.remove()">Delete</button> <span class="spacer"></span
-    ><code>{{ s.stamp(s.duration()) }}</code>
+    <button (click)="s.marker()">⚑ Marker</button>
+    <button (click)="s.split()">Split</button>
+    <button (click)="s.remove()">Delete</button>
+    <button
+      [class.on]="silenceOpen() || silenceOverlays().length > 0"
+      title="Detect and ripple-remove silent pauses from V1"
+      (click)="toggleSilenceBar()"
+    >
+      ✂ Auto Silence
+    </button>
+    <span class="spacer"></span>
+    <code>{{ s.stamp(s.duration()) }}</code>
     <button (click)="zoom.set(Math.max(1, zoom() / 1.5))">−</button>
     <input
       aria-label="Timeline zoom"
@@ -20,9 +29,72 @@
       [ngModel]="zoom()"
       (ngModelChange)="zoom.set(+$event)"
     />
-    <button (click)="zoom.set(Math.min(maxZoom(), zoom() * 1.5))">+</button
-    ><button (click)="zoom.set(1)">Fit</button>
+    <button (click)="zoom.set(Math.min(maxZoom(), zoom() * 1.5))">+</button>
+    <button (click)="zoom.set(1)">Fit</button>
   </div>
+
+  @if (silenceOpen()) {
+    <div class="nc-silence-bar">
+      <label class="nc-sil-ctrl" title="Audio quieter than this level counts as silence">
+        <span>Threshold</span>
+        <input
+          type="range"
+          min="-60"
+          max="-15"
+          step="1"
+          [ngModel]="noiseDb()"
+          (ngModelChange)="noiseDb.set(+$event)"
+        />
+        <code>{{ noiseDb() }} dB</code>
+      </label>
+
+      <label class="nc-sil-ctrl" title="Minimum pause length to detect">
+        <span>Min Pause</span>
+        <input
+          type="range"
+          min="0.15"
+          max="2.5"
+          step="0.05"
+          [ngModel]="minSilence()"
+          (ngModelChange)="minSilence.set(+$event)"
+        />
+        <code>{{ minSilence().toFixed(2) }}s</code>
+      </label>
+
+      <label class="nc-sil-ctrl" title="Breathing room kept before and after speech">
+        <span>Padding</span>
+        <input
+          type="range"
+          min="0"
+          max="0.3"
+          step="0.01"
+          [ngModel]="silencePad()"
+          (ngModelChange)="silencePad.set(+$event)"
+        />
+        <code>{{ silencePad().toFixed(2) }}s</code>
+      </label>
+
+      <button
+        type="button"
+        [disabled]="s.detectingSilences()"
+        (click)="scanSilences()"
+      >
+        {{ s.detectingSilences() ? 'Scanning…' : 'Scan Pauses' }}
+      </button>
+
+      @if (silenceOverlays().length) {
+        <button type="button" class="primary" (click)="applySilences()">
+          Cut {{ silenceOverlays().length }} (−{{ silenceSaved().toFixed(1) }}s)
+        </button>
+        <button type="button" (click)="s.clearSilences()">Clear</button>
+      }
+
+      @if (s.silenceMessage()) {
+        <small class="nc-sil-msg">{{ s.silenceMessage() }}</small>
+      }
+    </div>
+  }
+
   <div class="tracks">
     <div class="labels">
       <div class="ruler">TRACKS</div>
@@ -95,15 +167,32 @@
                 [width]="b.d * scale()"
               />
             }
-            <span>{{ b.label }}</span><i
-              (pointerdown)="$event.stopPropagation(); grab($event, b.kind, b.i, -1)"
-            ></i
+            <span>{{ b.label }}</span
+            ><i (pointerdown)="$event.stopPropagation(); grab($event, b.kind, b.i, -1)"></i
             ><i
               class="out"
               (pointerdown)="$event.stopPropagation(); grab($event, b.kind, b.i, 1)"
             ></i>
           </div>
         }
+
+        <!-- Live Silence Cut-Zone Preview Overlays on V1 & A1 -->
+        @for (ov of silenceOverlays(); track $index) {
+          <div
+            class="nc-silence-zone"
+            [style.left.px]="ov.at * scale()"
+            [style.width.px]="Math.max(2, ov.d * scale())"
+            style="top: calc(28px + 2px)"
+            [title]="'Silent pause · ' + ov.d.toFixed(2) + 's'"
+          ></div>
+          <div
+            class="nc-silence-zone"
+            [style.left.px]="ov.at * scale()"
+            [style.width.px]="Math.max(2, ov.d * scale())"
+            style="top: calc(28px + (100% - 28px) * 0.4 + 2px)"
+          ></div>
+        }
+
         <div class="cursor" [style.left.px]="s.time() * scale()">
           <b (pointerdown)="scrub($event)"></b>
         </div>

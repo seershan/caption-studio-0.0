@@ -12,6 +12,7 @@ import {
 import { FormsModule } from '@angular/forms';
 import { Studio } from './studio';
 import { Clip, State, lengthOf, clamp, range, conform } from './timeline-model';
+
 @Component({
   selector: 'nc-peak',
   standalone: true,
@@ -44,6 +45,7 @@ export class Peak {
     });
   }
 }
+
 @Component({
   selector: 'nc-timeline',
   standalone: true,
@@ -53,6 +55,13 @@ export class Peak {
 export class Timeline {
   Math = Math;
   mix = ['mute', 'solo'] as const;
+
+  // M4: Silence Remover bar state
+  silenceOpen = signal(false);
+  noiseDb = signal(-35);
+  minSilence = signal(0.45);
+  silencePad = signal(0.08);
+
   markerEdit(i: number) {
     const m = this.s.state().markers[i];
     const name = prompt('Rename marker or clear to delete', m.name);
@@ -63,6 +72,7 @@ export class Timeline {
       else d.markers[i] = { ...m, name, color: color || m.color };
     });
   }
+
   s = inject(Studio);
   @ViewChild('rail') rail!: ElementRef<HTMLDivElement>;
   height = signal(310);
@@ -71,6 +81,7 @@ export class Timeline {
   waves = signal<Record<string, number[]>>({});
   scale = computed(() => (this.available() * this.zoom()) / this.s.duration());
   width = computed(() => this.available() * this.zoom());
+
   ticks = computed(() => {
     const step =
       [
@@ -94,16 +105,44 @@ export class Timeline {
       ].find((i) => i * this.scale() >= 88) || 14400;
     return Array.from({ length: Math.ceil(this.s.duration() / step) }, (_, i) => i * step);
   });
+
   film = computed(
     () => 'url(' + this.s.api.baseUrl + '/projects/' + this.s.project()?.id + '/filmstrip)',
   );
+
   maxZoom = computed(() =>
     Math.min(1000, Math.max(10, (this.s.duration() * this.s.state().fps * 8) / this.available())),
   );
+
+  /** Map detected source-time silences onto current V1 timeline coordinates for live red/amber preview */
+  silenceOverlays = computed(() => {
+    const spans = this.s.silences();
+    if (!spans.length) return [];
+    const out: { at: number; d: number }[] = [];
+    for (const v of this.s.story()) {
+      for (const sp of spans) {
+        const lo = Math.max(sp.start, v.start);
+        const hi = Math.min(sp.end, v.end);
+        if (hi - lo > 0.02) {
+          out.push({
+            at: v.at + (lo - v.start) / v.speed,
+            d: (hi - lo) / v.speed,
+          });
+        }
+      }
+    }
+    return out;
+  });
+
+  silenceSaved = computed(() =>
+    this.silenceOverlays().reduce((sum, item) => sum + item.d, 0),
+  );
+
   tracks = ['V1', 'C1', 'A1', 'A2', 'A3'];
   tools = ['A', 'B', 'T'];
   observer?: ResizeObserver;
   private loaded = new Set<string>();
+
   constructor() {
     effect(() => {
       const p = this.s.project();
@@ -130,16 +169,35 @@ export class Timeline {
         r.scrollLeft = Math.max(0, x - 80);
     });
   }
+
+  toggleSilenceBar() {
+    const next = !this.silenceOpen();
+    this.silenceOpen.set(next);
+    if (!next) {
+      this.s.clearSilences();
+    }
+  }
+
+  scanSilences() {
+    void this.s.detectSilences(this.noiseDb(), this.minSilence(), this.silencePad());
+  }
+
+  applySilences() {
+    this.s.applySilenceCuts();
+  }
+
   ngAfterViewInit() {
     this.observer = new ResizeObserver(([e]) =>
       this.available.set(Math.max(1, e.contentRect.width)),
     );
     this.observer.observe(this.rail.nativeElement);
   }
+
   ngOnDestroy() {
     this.observer?.disconnect();
     this.end();
   }
+
   blocks = computed(() => {
     const data = this.s.state(),
       assets = this.s.assets();
@@ -181,13 +239,16 @@ export class Timeline {
       ),
     ];
   });
+
   drag?: (e: PointerEvent) => void;
   finish?: () => void;
   private pending = 0;
+
   move = (e: PointerEvent) => {
     cancelAnimationFrame(this.pending);
     this.pending = requestAnimationFrame(() => this.drag?.(e));
   };
+
   end = (e?: PointerEvent) => {
     cancelAnimationFrame(this.pending);
     if (e) this.drag?.(e);
@@ -198,6 +259,7 @@ export class Timeline {
     window.removeEventListener('pointerup', this.end);
     window.removeEventListener('pointercancel', this.end);
   };
+
   begin(e: PointerEvent, fn: (p: PointerEvent) => void, finish?: () => void) {
     e.preventDefault();
     e.stopPropagation();
@@ -207,6 +269,7 @@ export class Timeline {
     window.addEventListener('pointerup', this.end);
     window.addEventListener('pointercancel', this.end);
   }
+
   pos(e: MouseEvent) {
     const r = this.rail.nativeElement;
     return clamp(
@@ -215,22 +278,26 @@ export class Timeline {
       this.s.duration(),
     );
   }
+
   resize(e: PointerEvent) {
     const h = this.height();
     this.begin(e, (p) =>
       this.height.set(clamp(h + e.clientY - p.clientY, 175, innerHeight * 0.65)),
     );
   }
+
   scrub(e: PointerEvent) {
     this.s.playing.set(false);
     this.s.seek(this.pos(e));
     this.begin(e, (p) => this.s.seek(this.pos(p)));
   }
+
   drop(e: DragEvent, row: number) {
     e.preventDefault();
     const a = this.s.assets().find((a) => a.id === e.dataTransfer?.getData('text/plain'));
     if (a) this.s.add(a, row === 4 ? 3 : 2, this.pos(e));
   }
+
   grab(e: PointerEvent, kind: string, i: number, edge: number) {
     this.s.select(kind, i);
     this.s.playing.set(false);
@@ -326,6 +393,7 @@ export class Timeline {
       },
     );
   }
+
   toggle(i: number, k: 'mute' | 'solo') {
     this.s.change((d) => (d.tracks[i][k] = !d.tracks[i][k]));
   }

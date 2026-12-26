@@ -3,10 +3,12 @@ import { ApiService } from '../../core/services/api.service';
 import { Project } from '../../core/models/project.model';
 import {
   State,
+  SilenceSpan,
   arrange,
   clip,
   clamp,
   conform,
+  cutSilencesFromState,
   fresh,
   lengthOf,
   range,
@@ -16,11 +18,13 @@ import {
 } from './timeline-model';
 import { CaptionStyle } from '../../core/models/style.model';
 import { FontLibrary } from './font-library';
+
 export interface Asset {
   id: string;
   name: string;
   duration: number;
 }
+
 @Injectable()
 export class Studio {
   api = inject(ApiService);
@@ -47,6 +51,12 @@ export class Studio {
   ready = signal(false);
   assets = signal<Asset[]>([]);
   presets = signal<{ id: string; name: string; config: CaptionStyle }[]>([]);
+
+  // M4: AI Auto Silence Remover state
+  silences = signal<SilenceSpan[]>([]);
+  detectingSilences = signal(false);
+  silenceMessage = signal('');
+
   story = computed(() => arrange(this.state().video));
   duration = computed(() => this.story().at(-1)!.until);
   frame = computed(() => 1 / this.state().fps);
@@ -76,6 +86,7 @@ export class Studio {
   private timer = 0;
   private serial = Promise.resolve();
   private key = '';
+
   async request(path: string, method = 'GET', body?: unknown) {
     const form = body instanceof FormData;
     const res = await fetch(this.api.baseUrl + path, {
@@ -90,9 +101,11 @@ export class Studio {
     }
     return res.json();
   }
+
   fail = (e: unknown) => {
     this.error.set(String(e));
   };
+
   async open(key: string) {
     this.key = key;
     try {
@@ -121,6 +134,7 @@ export class Studio {
       this.fail(e);
     }
   }
+
   async face(style: CaptionStyle) {
     if (style.fontId)
       try {
@@ -131,10 +145,12 @@ export class Studio {
         this.error.set('Font unavailable. Using Arial.');
       }
   }
+
   async refresh() {
     this.assets.set(await this.request('/audio'));
     this.presets.set(await this.request('/presets'));
   }
+
   save() {
     clearTimeout(this.timer);
     if (!this.ready()) return this.serial;
@@ -155,11 +171,13 @@ export class Studio {
       });
     return this.serial;
   }
+
   dirty() {
     this.status.set('Unsaved');
     clearTimeout(this.timer);
     this.timer = window.setTimeout(() => this.save(), 500);
   }
+
   record(old: State, group = '') {
     if (!group || group !== this.last || performance.now() - this.lastAt > 550) {
       this.undoList.push(old);
@@ -170,6 +188,7 @@ export class Studio {
     this.redoList = [];
     this.dirty();
   }
+
   change(fn: (s: State) => void, group = '', rip = false) {
     const old = this.state();
     const light =
@@ -186,6 +205,7 @@ export class Studio {
     this.record(old, group);
     this.seek(this.time());
   }
+
   history(redo = false) {
     const from = redo ? this.redoList : this.undoList,
       to = redo ? this.undoList : this.redoList;
@@ -200,9 +220,11 @@ export class Studio {
     this.dirty();
     this.seek(this.time());
   }
+
   seek(t: number) {
     this.time.set(clamp(t, 0, this.duration()));
   }
+
   select(kind: string, index: number) {
     this.selected.set({ kind, index });
     this.right.set(true);
@@ -210,19 +232,23 @@ export class Studio {
       kind === 'video' ? 'Video' : kind === 'audio' || kind === 'original' ? 'Audio' : 'Caption',
     );
   }
+
   edit(i: number) {
     this.left.set(true);
     this.browser.set('Transcript');
     this.select('caps', i);
     setTimeout(() => document.getElementById('cue' + i)?.focus(), 30);
   }
+
   patch(p: Partial<CaptionStyle>) {
     this.change((s) => Object.assign(s.style, p), 'style' + Object.keys(p)[0]);
   }
+
   add(a: Asset, track = 2, at = this.time()) {
     this.change((s) => s.audio.push(clip(a.duration, a.id, track, at)));
     this.select('audio', this.state().audio.length - 1);
   }
+
   split(t = this.time(), sel = this.selected()) {
     const kind = sel.kind === 'original' ? 'video' : sel.kind;
     const old = this.state(),
@@ -267,6 +293,7 @@ export class Studio {
     this.state.set(s);
     this.record(old);
   }
+
   remove() {
     const { kind, index } = this.selected(),
       v = kind === 'video' || kind === 'original';
@@ -285,8 +312,70 @@ export class Studio {
     );
     this.selected.set({ kind: 'video', index: 0 });
   }
+
   marker() {
     const name = prompt('Marker name', 'Beat ' + (this.state().markers.length + 1));
     if (name) this.change((s) => s.markers.push({ name, at: this.time(), color: '#f59e0b' }));
+  }
+
+  async detectSilences(noiseDb: number, minDuration: number, padding: number) {
+    const p = this.project();
+    if (!p || this.detectingSilences()) return;
+    this.detectingSilences.set(true);
+    this.silenceMessage.set('');
+    try {
+      const res = (await this.request('/projects/' + p.id + '/detect-silences', 'POST', {
+        noise_db: noiseDb,
+        min_duration: minDuration,
+        padding,
+      })) as { has_audio: boolean; silences: SilenceSpan[]; count: number; total_duration: number };
+      if (!res.has_audio) {
+        this.silences.set([]);
+        this.silenceMessage.set('This video has no audio track to analyze.');
+        return;
+      }
+      this.silences.set(res.silences);
+      if (!res.silences.length) {
+        this.silenceMessage.set(
+          `No pauses found at ${noiseDb} dB / ${minDuration}s. Try raising the threshold (e.g. -28 dB).`,
+        );
+      } else {
+        this.silenceMessage.set(
+          `Previewing ${res.count} pause${res.count === 1 ? '' : 's'} on V1 — click Apply Cuts to ripple-remove.`,
+        );
+      }
+    } catch (e) {
+      this.fail(e);
+    } finally {
+      this.detectingSilences.set(false);
+    }
+  }
+
+  applySilenceCuts(): boolean {
+    const spans = this.silences();
+    if (!spans.length) return false;
+    const old = this.state();
+    const res = cutSilencesFromState(old, spans);
+    if (!res) {
+      this.silenceMessage.set(
+        'Cannot cut: either pauses are already removed or all audio falls below threshold.',
+      );
+      return false;
+    }
+    this.playing.set(false);
+    this.state.set(res.next);
+    this.selected.set({ kind: 'video', index: 0 });
+    this.record(old);
+    this.seek(this.time());
+    this.silences.set([]);
+    this.silenceMessage.set(
+      `Removed ${res.cuts} pause${res.cuts === 1 ? '' : 's'} (−${res.removedSeconds.toFixed(1)}s). Press Ctrl+Z to undo.`,
+    );
+    return true;
+  }
+
+  clearSilences() {
+    this.silences.set([]);
+    this.silenceMessage.set('');
   }
 }

@@ -1,7 +1,15 @@
 import { CaptionSegment as Cue } from '../../core/models/caption.model';
 import { CaptionStyle, PRESET_DEFAULTS } from '../../core/models/style.model';
+
 export const uid = () => crypto.randomUUID();
 export const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(v, b));
+
+export interface SilenceSpan {
+  start: number;
+  end: number;
+  duration?: number;
+}
+
 export const clip = (end: number, asset = '', track = 1, at = 0) => ({
   id: uid(),
   start: 0,
@@ -24,9 +32,11 @@ export const clip = (end: number, asset = '', track = 1, at = 0) => ({
   audioOut: 0,
   muted: false,
 });
+
 export type Clip = ReturnType<typeof clip>;
 export const lengthOf = (c: Clip) => (c.end - c.start) / c.speed;
 export type Grade = Record<string, number>;
+
 export const neutral: Grade = {
   exposure: 0,
   contrast: 1,
@@ -50,6 +60,7 @@ export const neutral: Grade = {
   grain: 0,
   fade: 0,
 };
+
 export const looks: Record<string, Grade> = {
   Neutral: {},
   'Cinematic Teal & Orange': {
@@ -66,6 +77,7 @@ export const looks: Record<string, Grade> = {
   'Crisp Vlog': { exposure: 0.18, sharpen: 0.5, vibrance: 35 },
   'Noir B&W': { saturation: 0, contrast: 1.32, grain: 0.18, vignette: 0.4 },
 };
+
 export const defaults = {
   keywords: '',
   auto: false,
@@ -74,11 +86,13 @@ export const defaults = {
   emphasisScale: 1.12,
   emphasisColor: '#FFCB45',
 };
+
 const style = (p: keyof typeof PRESET_DEFAULTS, extra: Partial<CaptionStyle>): CaptionStyle => ({
   ...defaults,
   ...PRESET_DEFAULTS[p],
   ...extra,
 });
+
 export const starters: Record<string, CaptionStyle> = {
   'Hormozi Bold': style('bold_kinetic', {
     fontFamily: 'Arial Black, sans-serif',
@@ -109,6 +123,7 @@ export const starters: Record<string, CaptionStyle> = {
   }),
   'Documentary Serif': style('cinematic', { fontSize: 28, textColor: '#fff4ce', shadow: 3 }),
 };
+
 export interface State {
   video: Clip[];
   audio: Clip[];
@@ -125,6 +140,7 @@ export interface State {
   inPoint: number;
   outPoint: number;
 }
+
 export function fresh(duration: number, fps: number, caps: Cue[]): State {
   return {
     video: [clip(duration)],
@@ -143,6 +159,7 @@ export function fresh(duration: number, fps: number, caps: Cue[]): State {
     outPoint: 0,
   };
 }
+
 export function arrange(video: Clip[]) {
   let t = 0;
   return video.map((c, i) => {
@@ -152,12 +169,14 @@ export function arrange(video: Clip[]) {
     return { ...c, at, until: t, overlap };
   });
 }
+
 export function tc(t: number, fps: number) {
   const n = Math.max(0, Math.round(t * fps));
   return [n / (fps * 3600), (n / (fps * 60)) % 60, (n / fps) % 60, n % fps]
     .map((x) => String(Math.floor(x)).padStart(2, '0'))
     .join(':');
 }
+
 export function retext(c: Cue, text: string) {
   const parts = text.trim().split(/\s+/).filter(Boolean);
   c.text = text;
@@ -167,6 +186,7 @@ export function retext(c: Cue, text: string) {
     end: c.start + ((c.end - c.start) * (i + 1)) / parts.length,
   }));
 }
+
 export function painted(c: Cue, s: CaptionStyle): Cue {
   const clean = (v: string) => v.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
   const keys = new Set((s.keywords || '').split(',').map(clean).filter(Boolean));
@@ -189,6 +209,7 @@ export function painted(c: Cue, s: CaptionStyle): Cue {
   });
   return copy;
 }
+
 export function range(c: Cue, a: number, b: number): Cue {
   const f = (x: number) => a + ((x - c.start) * (b - a)) / Math.max(0.000001, c.end - c.start);
   return {
@@ -198,12 +219,23 @@ export function range(c: Cue, a: number, b: number): Cue {
     words: c.words.map((w) => ({ ...w, start: f(w.start), end: f(w.end) })),
   };
 }
+
 // Remap caption fragments through source time when a video edit ripples the story.
-export function conform(old: State, next: State, split?: [string, string]) {
+export function conform(
+  old: State,
+  next: State,
+  split?: [string, string] | Record<string, string>,
+) {
   const before = arrange(old.video),
     caps: Cue[] = [];
+  const lookupParent = (id: string) => {
+    if (!split) return id;
+    if (Array.isArray(split)) return id === split[1] ? split[0] : id;
+    return split[id] || id;
+  };
+
   for (const v of arrange(next.video)) {
-    const src = before.find((b) => b.id === (v.id === split?.[1] ? split[0] : v.id));
+    const src = before.find((b) => b.id === lookupParent(v.id));
     if (!src) continue;
     const lo = src.at + (v.start - src.start) / src.speed,
       hi = src.at + (v.end - src.start) / src.speed;
@@ -238,4 +270,77 @@ export function conform(old: State, next: State, split?: [string, string]) {
     }
   }
   next.caps = caps;
+}
+
+/** Slice and ripple-remove silent source-time intervals across all V1 clips, conforming C1 captions. */
+export function cutSilencesFromState(
+  old: State,
+  silences: SilenceSpan[],
+): { next: State; removedSeconds: number; cuts: number } | null {
+  if (!silences.length) return null;
+
+  const sorted = [...silences]
+    .filter((s) => s.end > s.start + 0.02)
+    .sort((a, b) => a.start - b.start);
+  if (!sorted.length) return null;
+
+  const next = structuredClone(old);
+  const newVideo: Clip[] = [];
+  const parentMap: Record<string, string> = {};
+  let removedSeconds = 0;
+  let cuts = 0;
+
+  for (const c of old.video) {
+    let cursor = c.start;
+    const kept: [number, number][] = [];
+
+    for (const s of sorted) {
+      if (s.end <= cursor) continue;
+      if (s.start >= c.end) break;
+
+      const silStart = Math.max(s.start, cursor);
+      const silEnd = Math.min(s.end, c.end);
+
+      if (silStart > cursor + 0.04) {
+        kept.push([cursor, silStart]);
+      }
+      if (silEnd > silStart) {
+        removedSeconds += (silEnd - silStart) / c.speed;
+        cuts++;
+      }
+      cursor = silEnd;
+    }
+
+    if (c.end > cursor + 0.04) {
+      kept.push([cursor, c.end]);
+    }
+
+    kept.forEach(([segStart, segEnd], idx) => {
+      const id = idx === 0 && kept.length === 1 ? c.id : uid();
+      parentMap[id] = c.id;
+      newVideo.push({
+        ...c,
+        id,
+        start: segStart,
+        end: segEnd,
+        dissolve: idx === 0 ? c.dissolve : 0,
+        fadeIn: idx === 0 ? c.fadeIn : 0,
+        audioIn: idx === 0 ? c.audioIn : 0,
+        fadeOut: idx === kept.length - 1 ? c.fadeOut : 0,
+        audioOut: idx === kept.length - 1 ? c.audioOut : 0,
+      });
+    });
+  }
+
+  if (!newVideo.length || cuts === 0) return null;
+
+  next.video = newVideo;
+  conform(old, next, parentMap);
+
+  // Clamp In/Out markers to new timeline length
+  const totalDur = arrange(next.video).at(-1)?.until || 0;
+  next.inPoint = clamp(next.inPoint, 0, totalDur);
+  next.outPoint = clamp(next.outPoint, 0, totalDur);
+
+  return { next, removedSeconds, cuts };
 }
