@@ -13,10 +13,24 @@ def utc_now():
     return datetime.now(timezone.utc)
 
 
+class User(Base):
+    __tablename__ = "users"
+
+    id = Column(String, primary_key=True, default=generate_uuid)
+    email = Column(String, nullable=False, unique=True, index=True)
+    name = Column(String, nullable=False)
+    password_hash = Column(String, nullable=True)  # Nullable for Google-only accounts
+    google_sub = Column(String, nullable=True, unique=True, index=True)
+    avatar_url = Column(String, nullable=True)
+    created_at = Column(DateTime, default=utc_now)
+    updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
+
+
 class Project(Base):
     __tablename__ = "projects"
 
     id = Column(String, primary_key=True, default=generate_uuid)
+    owner_id = Column(String, ForeignKey("users.id"), nullable=True, index=True)
     name = Column(String, nullable=False)
     original_filename = Column(String, nullable=True)
     video_path = Column(String, nullable=True)
@@ -83,6 +97,7 @@ class Preset(Base):
     __tablename__ = "presets"
 
     id = Column(String, primary_key=True, default=generate_uuid)
+    owner_id = Column(String, ForeignKey("users.id"), nullable=True, index=True)
     name = Column(String, nullable=False, unique=True)
     animation_type = Column(
         String, nullable=False
@@ -98,6 +113,7 @@ class Template(Base):
     __tablename__ = "templates"
 
     id = Column(String, primary_key=True, default=generate_uuid)
+    owner_id = Column(String, ForeignKey("users.id"), nullable=True, index=True)
     name = Column(String, nullable=False, unique=True)
     description = Column(String, nullable=True, default="")
     aspect_ratio = Column(String, nullable=False, default="original")

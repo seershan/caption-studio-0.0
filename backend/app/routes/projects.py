@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.database import get_db
+from app.database import CURRENT_USER_ID, get_db
 from app.models.models import Project, EditState
 
 router = APIRouter(prefix="/api", tags=["Projects"])
@@ -13,14 +13,24 @@ class ProjectRenameRequest(BaseModel):
     name: str
 
 
+def _assert_access(project: Project) -> None:
+    uid = CURRENT_USER_ID.get()
+    if project.owner_id is not None and project.owner_id != uid:
+        raise HTTPException(
+            status_code=403,
+            detail="Sign in with the account that owns this project.",
+        )
+
+
 def serialize_project(project: Project) -> dict:
     video_url = None
     if project.video_path:
         filename = Path(project.video_path).name
-        video_url = f"http://127.0.0.1:8000/storage/uploads/{filename}"
+        video_url = f"http://localhost:8000/storage/uploads/{filename}"
 
     return {
         "id": project.id,
+        "owner_id": project.owner_id,
         "name": project.name,
         "original_filename": project.original_filename,
         "video_path": project.video_path,
@@ -39,7 +49,13 @@ def serialize_project(project: Project) -> dict:
 
 @router.get("/projects")
 def list_projects(db: Session = Depends(get_db)):
-    projects = db.query(Project).order_by(Project.created_at.desc()).all()
+    uid = CURRENT_USER_ID.get()
+    query = db.query(Project)
+    if uid:
+        query = query.filter(Project.owner_id == uid)
+    else:
+        query = query.filter(Project.owner_id.is_(None))
+    projects = query.order_by(Project.created_at.desc()).all()
     return [serialize_project(p) for p in projects]
 
 
@@ -48,6 +64,7 @@ def get_project(project_id: str, db: Session = Depends(get_db)):
     project = db.query(Project).filter(Project.id == project_id).first()
     if not project:
         raise HTTPException(status_code=404, detail="Project not found.")
+    _assert_access(project)
     return serialize_project(project)
 
 
@@ -60,6 +77,7 @@ def rename_project(
     project = db.query(Project).filter(Project.id == project_id).first()
     if not project:
         raise HTTPException(status_code=404, detail="Project not found.")
+    _assert_access(project)
 
     clean_name = payload.name.strip()
     if not clean_name:
@@ -76,6 +94,7 @@ def delete_project(project_id: str, db: Session = Depends(get_db)):
     project = db.query(Project).filter(Project.id == project_id).first()
     if not project:
         raise HTTPException(status_code=404, detail="Project not found.")
+    _assert_access(project)
 
     if project.video_path:
         file_path = Path(project.video_path)

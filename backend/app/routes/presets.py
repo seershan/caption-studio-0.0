@@ -1,9 +1,10 @@
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 from pydantic import BaseModel, Field
-from app.database import get_db
+from app.database import CURRENT_USER_ID, get_db
 from app.models.models import Project, Preset, Template, EditState
 from app.schemas.render import CaptionStyleSchema
 
@@ -30,6 +31,12 @@ class TemplateUpdate(BaseModel):
 class ProjectTemplateSave(BaseModel):
     name: str = Field(min_length=1, max_length=90)
     description: str = Field(default="", max_length=240)
+
+
+def _assert_owned(owner_id: str | None) -> None:
+    uid = CURRENT_USER_ID.get()
+    if owner_id is not None and owner_id != uid:
+        raise HTTPException(403, "This item belongs to another account.")
 
 
 def _clean_template_config(raw: dict) -> dict:
@@ -64,18 +71,25 @@ def _serialize_template(row: Template) -> dict:
 
 @router.get("/presets")
 def options(db: Session = Depends(get_db)):
-    return db.query(Preset).order_by(Preset.name).all()
+    uid = CURRENT_USER_ID.get()
+    q = db.query(Preset)
+    if uid:
+        q = q.filter(or_(Preset.owner_id == uid, Preset.owner_id.is_(None)))
+    else:
+        q = q.filter(Preset.owner_id.is_(None))
+    return q.order_by(Preset.name).all()
 
 
 @router.post("/presets")
 def create(data: StyleEntry, db: Session = Depends(get_db)):
-    return store(data, Preset(), db)
+    return store(data, Preset(owner_id=CURRENT_USER_ID.get()), db)
 
 
 def existing(key, db):
     row = db.get(Preset, key)
     if not row:
         raise HTTPException(404, "Preset unavailable")
+    _assert_owned(row.owner_id)
     return row
 
 
@@ -112,7 +126,13 @@ def remove(key: str, db: Session = Depends(get_db)):
 # =========================================================================
 @router.get("/templates")
 def list_templates(db: Session = Depends(get_db)):
-    rows = db.query(Template).order_by(Template.updated_at.desc()).all()
+    uid = CURRENT_USER_ID.get()
+    q = db.query(Template)
+    if uid:
+        q = q.filter(Template.owner_id == uid)
+    else:
+        q = q.filter(Template.owner_id.is_(None))
+    rows = q.order_by(Template.updated_at.desc()).all()
     return [_serialize_template(r) for r in rows]
 
 
@@ -123,6 +143,7 @@ def create_template(payload: TemplateCreate, db: Session = Depends(get_db)):
         raise HTTPException(422, "Template name cannot be empty")
     cfg = _clean_template_config(payload.config)
     row = Template(
+        owner_id=CURRENT_USER_ID.get(),
         name=name,
         description=payload.description.strip(),
         aspect_ratio=cfg["aspect"],
@@ -146,6 +167,7 @@ def update_template(key: str, payload: TemplateUpdate, db: Session = Depends(get
     row = db.get(Template, key)
     if not row:
         raise HTTPException(404, "Template not found")
+    _assert_owned(row.owner_id)
     if payload.name is not None:
         clean = payload.name.strip()
         if not clean:
@@ -174,6 +196,7 @@ def delete_template(key: str, db: Session = Depends(get_db)):
     row = db.get(Template, key)
     if not row:
         raise HTTPException(404, "Template not found")
+    _assert_owned(row.owner_id)
     db.delete(row)
     db.commit()
     return {"deleted": key}
@@ -186,6 +209,7 @@ def save_project_as_template(
     project = db.get(Project, key)
     if not project:
         raise HTTPException(404, "Project missing")
+    _assert_owned(project.owner_id)
     state_row = db.get(EditState, key)
     raw = dict(state_row.data) if state_row and isinstance(state_row.data, dict) else {}
     if not raw.get("aspect") and project.aspect_ratio:
@@ -203,12 +227,14 @@ def save_project_as_template(
 
 
 # =========================================================================
-# Project Edit State (Multi-Timeline Compatible)
+# Project Edit State
 # =========================================================================
 @router.get("/projects/{key}/state")
 def load(key: str, db: Session = Depends(get_db)):
-    if not db.get(Project, key):
+    project = db.get(Project, key)
+    if not project:
         raise HTTPException(404, "Project missing")
+    _assert_owned(project.owner_id)
     row = db.get(EditState, key)
     return (
         {"revision": row.revision, "data": row.data}
@@ -219,8 +245,10 @@ def load(key: str, db: Session = Depends(get_db)):
 
 @router.put("/projects/{key}/state")
 def save(key: str, body: dict, db: Session = Depends(get_db)):
-    if not db.get(Project, key):
+    project = db.get(Project, key)
+    if not project:
         raise HTTPException(404, "Project missing")
+    _assert_owned(project.owner_id)
     data = body.get("data")
     revision = body.get("revision")
     if not isinstance(data, dict) or not isinstance(revision, int):

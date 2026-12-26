@@ -419,7 +419,9 @@ export class ProjectsComponent implements OnInit {
 
   async loadTemplates(): Promise<void> {
     try {
-      const res = await fetch(this.api.baseUrl + '/templates');
+      const res = await fetch(this.api.baseUrl + '/templates', {
+        credentials: 'include',
+      });
       if (res.ok) {
         this.templates.set((await res.json()) as ProjectTemplate[]);
       }
@@ -448,6 +450,7 @@ export class ProjectsComponent implements OnInit {
         `${this.api.baseUrl}/projects/${proj.id}/save-as-template`,
         {
           method: 'POST',
+          credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ name: name.trim(), description: description.trim() }),
         },
@@ -469,6 +472,7 @@ export class ProjectsComponent implements OnInit {
     try {
       const res = await fetch(`${this.api.baseUrl}/templates/${tpl.id}`, {
         method: 'PATCH',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: next.trim() }),
       });
@@ -484,6 +488,7 @@ export class ProjectsComponent implements OnInit {
     try {
       const res = await fetch(`${this.api.baseUrl}/templates/${tpl.id}`, {
         method: 'DELETE',
+        credentials: 'include',
       });
       if (!res.ok) throw new Error('Could not delete template');
       await this.loadTemplates();
