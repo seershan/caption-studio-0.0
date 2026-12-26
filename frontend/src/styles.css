@@ -2635,3 +2635,182 @@ nc-peak canvas {
   font-size: 11px !important;
   color: #ffd66b !important;
 }
+
+/* ==========================================================================
+   M3: CLEAR LIQUID GLASS CUSTOMIZABLE SHORTCUTS MODAL
+   ========================================================================== */
+.scrim section.nc-shortcuts-modal {
+  width: min(650px, 95vw);
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 20px 22px;
+}
+
+.nc-sc-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.nc-sc-head h3 {
+  padding: 0;
+  margin: 0;
+  font-size: 16px;
+}
+
+.nc-sc-sub {
+  margin: 3px 0 0 !important;
+  font-size: 11.5px !important;
+  color: var(--v-secondary) !important;
+}
+
+.nc-sc-close {
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0 !important;
+  border-radius: 999px !important;
+  font-size: 16px !important;
+}
+
+.nc-sc-profiles {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.nc-sc-profiles small {
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  margin-right: 4px;
+}
+
+.nc-sc-profiles button {
+  border-radius: 999px !important;
+  padding: 3px 11px !important;
+  min-height: 24px !important;
+  font-size: 11px !important;
+}
+
+.nc-sc-custom-tag {
+  font-family: 'Spline Sans Mono', monospace;
+  font-size: 10px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: #ffe680;
+  background: rgba(255, 214, 10, 0.16);
+  border: 0.5px solid rgba(255, 214, 10, 0.44);
+}
+
+.nc-sc-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.nc-sc-cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.nc-sc-cats button {
+  border-radius: 999px !important;
+  padding: 3px 10px !important;
+  min-height: 23px !important;
+  font-size: 11px !important;
+}
+
+.nc-sc-conflict {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgba(255, 159, 10, 0.18);
+  border: 0.5px solid rgba(255, 214, 10, 0.52);
+  color: #fff3c4;
+  font-size: 11.5px;
+}
+
+.nc-sc-conflict-btns {
+  display: flex;
+  gap: 6px;
+}
+
+.nc-sc-note {
+  font-size: 11px;
+  color: #a8d4ff;
+  padding: 2px 2px;
+}
+
+.nc-sc-body {
+  flex: 1;
+  min-height: 180px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.nc-sc-action {
+  font-weight: 500;
+  color: var(--v-label);
+}
+
+.nc-sc-cat-lbl {
+  font-size: 9.5px !important;
+  color: var(--v-tertiary) !important;
+}
+
+.nc-sc-bind-btn {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 118px;
+  padding: 4px 8px !important;
+  border-radius: 9px !important;
+  background: rgba(255, 255, 255, 0.06) !important;
+}
+
+.nc-sc-bind-btn.recording {
+  background: linear-gradient(180deg, rgba(10, 132, 255, 0.45), rgba(10, 132, 255, 0.22)) !important;
+  border-color: rgba(140, 205, 255, 0.78) !important;
+  box-shadow: 0 0 18px rgba(10, 132, 255, 0.35);
+}
+
+.nc-sc-row-rec td {
+  background: rgba(10, 132, 255, 0.12) !important;
+}
+
+.nc-sc-rec-pulse {
+  font-family: 'Spline Sans Mono', monospace;
+  font-size: 10.5px;
+  color: #ffffff;
+}
+
+.nc-sc-unbound {
+  font-size: 11px;
+  color: var(--v-tertiary);
+}
+
+.nc-sc-mini {
+  min-width: 24px !important;
+  min-height: 24px !important;
+  padding: 0 6px !important;
+  margin-left: 3px;
+  font-size: 12px !important;
+}
+
+.nc-sc-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 0.5px solid rgba(255, 255, 255, 0.14);
+}
