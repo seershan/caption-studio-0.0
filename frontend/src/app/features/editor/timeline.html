@@ -1,0 +1,118 @@
+<section class="timeline" [style.height.px]="height()">
+  <div class="resize" (pointerdown)="resize($event)"></div>
+  <div class="bar">
+    @for (t of tools; track t) {
+      <button [class.on]="s.tool() === t" (click)="s.tool.set(t)">
+        {{ t === 'A' ? 'Select' : t === 'B' ? 'Blade' : 'Trim' }} · {{ t }}
+      </button>
+    }
+    <button [class.on]="s.snap()" (click)="s.snap.set(!s.snap())">Snap · N</button>
+    <button (click)="s.marker()">⚑ Marker</button><button (click)="s.split()">Split</button
+    ><button (click)="s.remove()">Delete</button> <span class="spacer"></span
+    ><code>{{ s.stamp(s.duration()) }}</code>
+    <button (click)="zoom.set(Math.max(1, zoom() / 1.5))">−</button>
+    <input
+      aria-label="Timeline zoom"
+      type="range"
+      min="1"
+      [max]="maxZoom()"
+      step=".25"
+      [ngModel]="zoom()"
+      (ngModelChange)="zoom.set(+$event)"
+    />
+    <button (click)="zoom.set(Math.min(maxZoom(), zoom() * 1.5))">+</button
+    ><button (click)="zoom.set(1)">Fit</button>
+  </div>
+  <div class="tracks">
+    <div class="labels">
+      <div class="ruler">TRACKS</div>
+      @for (name of tracks; track name; let i = $index) {
+        <div class="row">
+          {{ name }}
+          @if (i >= 2) {
+            @for (k of mix; track k) {
+              <button [class.on]="s.state().tracks[i - 2][k]" (click)="toggle(i - 2, k)">
+                {{ k === 'mute' ? 'M' : 'S' }}
+              </button>
+            }
+          } @else {
+            <small>{{ i ? 'Titles' : 'Picture' }}</small>
+          }
+        </div>
+      }
+    </div>
+    <div class="rail" #rail>
+      <div class="trackbed" [style.width.px]="width()">
+        <div class="ruler" (pointerdown)="scrub($event)">
+          @for (t of ticks(); track t) {
+            <code [style.left.px]="t * scale()">{{ s.stamp(t) }}</code>
+          }
+          @for (m of s.state().markers; track $index; let j = $index) {
+            <button
+              [style.left.px]="m.at * scale()"
+              [style.background]="m.color"
+              (pointerdown)="$event.stopPropagation(); s.seek(m.at)"
+              [title]="m.name"
+              (dblclick)="markerEdit(j)"
+            >
+              {{ m.name }}
+            </button>
+          }
+        </div>
+        @for (name of tracks; track name; let i = $index) {
+          <div
+            class="row"
+            (pointerdown)="scrub($event)"
+            (dragover)="$event.preventDefault()"
+            (drop)="drop($event, i)"
+          ></div>
+        }
+        @for (b of blocks(); track b.key) {
+          <div
+            class="block lane{{ b.row }}"
+            [class.chosen]="s.selected().kind === b.kind && s.selected().index === b.i"
+            [style.left.px]="b.at * scale()"
+            [style.width.px]="b.d * scale()"
+            [style.top]="'calc(28px + (100% - 28px) * ' + b.row / 5 + ' + 2px)'"
+            (pointerdown)="grab($event, b.kind, b.i, 0)"
+            (dblclick)="b.kind === 'caps' && s.edit(b.i)"
+            [title]="b.label"
+          >
+            @if (b.c; as c) {
+              @if (b.row === 0) {
+                <div
+                  class="film"
+                  [style.background-image]="film()"
+                  [style.background-size]="(100 * c.limit) / (c.end - c.start) + '% 100%'"
+                  [style.background-position]="
+                    (100 * c.start) / (c.limit - c.end + c.start || 1) + '% 50%'
+                  "
+                ></div>
+              }
+              <nc-peak
+                [data]="waves()[c.asset || 'main'] || []"
+                [source]="c"
+                [width]="b.d * scale()"
+              />
+            }
+            <span>{{ b.label }}</span><i
+              (pointerdown)="$event.stopPropagation(); grab($event, b.kind, b.i, -1)"
+            ></i
+            ><i
+              class="out"
+              (pointerdown)="$event.stopPropagation(); grab($event, b.kind, b.i, 1)"
+            ></i>
+          </div>
+        }
+        <div class="cursor" [style.left.px]="s.time() * scale()">
+          <b (pointerdown)="scrub($event)"></b>
+        </div>
+        @for (t of [s.state().inPoint, s.state().outPoint]; track $index) {
+          @if (t) {
+            <div class="cursor mark" [style.left.px]="t * scale()"></div>
+          }
+        }
+      </div>
+    </div>
+  </div>
+</section>

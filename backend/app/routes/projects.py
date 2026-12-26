@@ -4,7 +4,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models.models import Project
+from app.models.models import Project, EditState
 
 router = APIRouter(prefix="/api", tags=["Projects"])
 
@@ -27,6 +27,7 @@ def serialize_project(project: Project) -> dict:
         "video_url": video_url,
         "duration": project.duration,
         "width": project.width,
+        "fps": project.fps,
         "height": project.height,
         "aspect_ratio": project.aspect_ratio,
         "file_size": project.file_size,
@@ -84,6 +85,7 @@ def delete_project(project_id: str, db: Session = Depends(get_db)):
             except PermissionError:
                 pass  # Windows file lock from browser <video> stream
 
+    db.query(EditState).filter_by(project_id=project_id).delete()
     db.delete(project)
     db.commit()
     return {"status": "deleted", "id": project_id}

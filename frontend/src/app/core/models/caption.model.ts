@@ -1,4 +1,5 @@
 export interface WordItem {
+  emphasis?: boolean;
   id?: string;
   text: string;
   start: number;

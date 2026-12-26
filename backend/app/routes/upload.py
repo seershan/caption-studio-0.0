@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models.models import Project
+from app.models.models import Project, EditState
 from app.routes.projects import serialize_project
 from app.schemas.project import ProjectResponse
 from app.utils.video_utils import (
@@ -40,7 +40,13 @@ async def upload_video(
         project = db.query(Project).filter(Project.id == project_id).first()
         if not project:
             raise HTTPException(status_code=404, detail="Project not found.")
-        if project.video_path and Path(project.video_path).exists():
+        if db.get(EditState, project_id):
+            # Preserve the previous edit and its media as a separate library item.
+            project = Project(name=Path(file.filename).stem)
+            db.add(project)
+            db.commit()
+            db.refresh(project)
+        elif project.video_path and Path(project.video_path).exists():
             Path(project.video_path).unlink()
     else:
         project = Project(name=Path(file.filename).stem)

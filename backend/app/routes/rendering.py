@@ -63,13 +63,14 @@ def run_render_job(job_id: str, project_id: str, payload: RenderRequest):
                 "start": c.start,
                 "end": c.end,
                 "words": [
-                    {"text": w.text, "start": w.start, "end": w.end}
-                    for w in c.words
+                    {"text": w.text, "start": w.start, "end": w.end} for w in c.words
                 ],
             }
             for c in captions
         ]
 
+        if payload.sequence:
+            caption_dicts = [c.model_dump() for c in payload.sequence.captions]
         orig_w = project.width or 1920
         orig_h = project.height or 1080
         target_w, target_h = resolve_dimensions(
@@ -84,7 +85,9 @@ def run_render_job(job_id: str, project_id: str, payload: RenderRequest):
             video_h=target_h,
         )
 
-        output_video = EXPORTS_DIR / f"{project.id}_{job_id[:8]}_{payload.resolution}.mp4"
+        output_video = (
+            EXPORTS_DIR / f"{project.id}_{job_id[:8]}_{payload.resolution}.mp4"
+        )
         last_reported = 0.0
 
         def on_progress(pct: float, msg: str):
@@ -104,6 +107,7 @@ def run_render_job(job_id: str, project_id: str, payload: RenderRequest):
             target_h=target_h,
             duration=project.duration or 1.0,
             on_progress=on_progress,
+            sequence=payload.sequence,
         )
 
         job.status = "completed"
@@ -123,7 +127,8 @@ def run_render_job(job_id: str, project_id: str, payload: RenderRequest):
                 job.message = f"Render failed: {exc}"
             db.commit()
     finally:
-        ass_path.unlink(missing_ok=True)
+        for suffix in (".ass", ".ffgraph", ".cube"):
+            ass_path.with_suffix(suffix).unlink(missing_ok=True)
         db.close()
 
 
@@ -144,7 +149,7 @@ def start_render(
         status="queued",
         progress=0.0,
         message="Queued for FFmpeg rendering...",
-        settings=payload.model_dump(),
+        settings=payload.model_dump(mode="json", exclude={"sequence": {"cube"}}),
     )
     db.add(job)
     db.commit()
@@ -168,6 +173,8 @@ def cancel_render(job_id: str, db: Session = Depends(get_db)):
     if not job:
         raise HTTPException(status_code=404, detail="Render job not found.")
 
+    if job.status not in ("queued", "processing"):
+        raise HTTPException(409, "Job has ended")
     cancel_render_process(job_id)
     job.status = "cancelled"
     job.message = "Render cancelled by user."
@@ -208,8 +215,16 @@ def export_subtitles(project_id: str, fmt: str, db: Session = Depends(get_db)):
         .order_by(Caption.order_index)
         .all()
     )
+    from app.models.models import EditState
+    from app.schemas.caption import CaptionSchema
+
+    edit = db.get(EditState, project_id)
+    if edit and "caps" in edit.data:
+        captions = [CaptionSchema(**c) for c in edit.data["caps"]]
     if not captions:
-        raise HTTPException(status_code=404, detail="No captions found for this project.")
+        raise HTTPException(
+            status_code=404, detail="No captions found for this project."
+        )
 
     safe_name = (project.name or "captions").replace('"', "").strip()
 

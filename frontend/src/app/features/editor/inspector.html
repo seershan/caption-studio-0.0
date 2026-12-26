@@ -1,0 +1,293 @@
+<div class="bar tabs">
+  @for (tab of tabs; track tab; let i = $index) {
+    <button
+      class="material-symbols-outlined"
+      [title]="tab"
+      [attr.aria-label]="tab"
+      [class.on]="s.tab() === tab"
+      (click)="s.tab.set(tab)"
+    >
+      {{ icons[i] }}
+    </button>
+  }
+</div>
+<div class="scroll inspector">
+  <h3>{{ s.tab() }} inspector</h3>
+  @let d = s.state();
+  @switch (s.tab()) {
+    @case ('Caption') {
+      <details open>
+        <summary>Typography</summary>
+        <select
+          aria-label="Animation"
+          [ngModel]="style().preset"
+          (ngModelChange)="patchStyle({ preset: $event })"
+        >
+          @for (a of animations; track a.preset) {
+            <option [value]="a.preset">{{ a.preset }}</option>
+          }
+        </select>
+        <select
+          aria-label="Font"
+          [disabled]="busy()"
+          [ngModel]="style().fontId || style().fontFamily"
+          (ngModelChange)="choose($event)"
+        >
+          @for (f of systemFonts; track f) {
+            <option [value]="f">{{ f.split(',')[0] }}</option>
+          }
+          @for (f of fonts.faces(); track f.id) {
+            <option [value]="f.id">{{ f.name }}</option>
+          }
+        </select>
+        <input hidden #file type="file" accept=".ttf,.otf" (change)="upload(file)" />
+        <button (click)="file.click()">+ TTF / OTF</button>
+        @if (style().fontId) {
+          <button (click)="removeFont()">Delete font</button>
+        }
+        @if (notice()) {
+          <p>{{ notice() }}</p>
+        }
+        <label
+          >Size<input
+            type="range"
+            min="10"
+            max="90"
+            [ngModel]="style().fontSize"
+            (ngModelChange)="patchStyle({ fontSize: +$event })"
+          /><code>{{ style().fontSize }}</code></label
+        >
+        <label
+          >All caps<input
+            type="checkbox"
+            [ngModel]="style().uppercase"
+            (ngModelChange)="patchStyle({ uppercase: $event })"
+        /></label>
+        <label
+          >Background pill<input
+            type="checkbox"
+            [ngModel]="style().showBackground"
+            (ngModelChange)="patchStyle({ showBackground: $event })"
+        /></label>
+        <div class="swatches">
+          @for (k of colors; track k) {
+            <label [title]="k"
+              >{{ k.replace('Color', '')
+              }}<input type="color" [ngModel]="style()[k]" (ngModelChange)="adjustColor(k, $event)"
+            /></label>
+          }
+        </div>
+      </details>
+      <details open>
+        <summary>Smart emphasis</summary>
+        <input
+          placeholder="Keywords, comma separated"
+          [ngModel]="style().keywords"
+          (ngModelChange)="patchStyle({ keywords: $event })"
+        />
+        <label
+          >Auto emphasis<input
+            type="checkbox"
+            [ngModel]="style().auto"
+            (ngModelChange)="patchStyle({ auto: $event })"
+        /></label>
+        <label
+          >Emoji mapping<input
+            type="checkbox"
+            [ngModel]="style().emoji"
+            (ngModelChange)="patchStyle({ emoji: $event })"
+        /></label>
+        @if (style().emoji) {
+          <textarea
+            [ngModel]="style().mapping"
+            (ngModelChange)="patchStyle({ mapping: $event })"
+          ></textarea>
+        }
+        <label
+          >Scale<input
+            type="range"
+            min="1"
+            max="1.5"
+            step=".01"
+            [ngModel]="style().emphasisScale"
+            (ngModelChange)="patchStyle({ emphasisScale: +$event })"
+          /><code>{{ style().emphasisScale }}</code></label
+        >
+      </details>
+      <details open>
+        <summary>Position &amp; finish</summary>
+        @for (p of ['top', 'center', 'bottom']; track p) {
+          <button [class.on]="selectedPlacement() === p" (click)="place(p)">{{ p }}</button>
+        }
+        @for (r of sliders; track r.key) {
+          <label
+            >{{ r.label
+            }}<input
+              type="range"
+              [min]="r.min"
+              [max]="r.max"
+              [step]="r.step"
+              [ngModel]="value(r.key)"
+              (ngModelChange)="adjust(r.key, +$event)"
+            /><code>{{ value(r.key) }}{{ r.percent ? '%' : '' }}</code></label
+          >
+        }
+      </details>
+      <h4>Saved styles</h4>
+      <button (click)="store()">+ Save current style</button>
+      @for (p of s.presets(); track p.id) {
+        <div class="line">
+          <button (click)="use(p.config)">{{ p.name }}</button
+          ><button (click)="store(p.id, p.name)">Update</button
+          ><button (click)="erase(p.id)">×</button>
+        </div>
+      }
+    }
+    @case ('Color') {
+      <div class="line">
+        <button [class.on]="s.bypass()" (click)="s.bypass.set(!s.bypass())">Bypass</button
+        ><button (click)="look('Neutral')">Reset grade</button
+        ><button [class.on]="s.scope()" (click)="s.scope.set(!s.scope())">Scopes</button>
+      </div>
+      @if (s.scope()) {
+        <canvas style="width: 100%; background: black" id="scope" width="256" height="90"></canvas>
+      }
+      <h4>Looks</h4>
+      @for (l of looks; track l) {
+        <button (click)="look(l)">{{ l }}</button>
+      }
+      @for (r of gradeFields; track r.k) {
+        @if (r.k === 'exposure') {
+          <h4>Light &amp; tone</h4>
+        }
+        @if (r.k === 'lowR') {
+          <h4>Three-way balance</h4>
+        }
+        @if (r.k === 'vignette') {
+          <h4>Finish</h4>
+        }
+        <label
+          >{{ label(r.k)
+          }}<input
+            type="range"
+            [min]="r.min"
+            [max]="r.max"
+            [step]="r.step"
+            [ngModel]="d.grade[r.k]"
+            (ngModelChange)="grade(r.k, +$event)"
+          /><code>{{ d.grade[r.k] }}</code></label
+        >
+      }
+    }
+    @case ('Video') {
+      @if (s.selected().kind === 'video' && current(); as c) {
+        <h4>V1 · Clip {{ s.selected().index + 1 }}</h4>
+        @for (f of videoFields; track f[0]) {
+          <label
+            >{{ label(f[0])
+            }}<input
+              type="range"
+              [min]="f[1]"
+              [max]="f[2]"
+              [step]="f[3]"
+              [ngModel]="c[f[0]]"
+              (ngModelChange)="adjustClip(f[0], +$event)"
+            /><code>{{ c[f[0]] }}</code></label
+          >
+        }
+        <button [class.on]="c.flipH" (click)="adjustClip('flipH', !c.flipH)">Flip H</button
+        ><button [class.on]="c.flipV" (click)="adjustClip('flipV', !c.flipV)">Flip V</button>
+        <p>Dissolve overlaps the preceding clip, limited to half of either shot.</p>
+      } @else {
+        <p>Select a V1 clip to adjust its transform.</p>
+      }
+    }
+    @case ('Audio') {
+      @if (s.selected().kind !== 'caps' && current(); as c) {
+        <h4>Clip · A{{ c.track }}</h4>
+        @for (f of audioFields; track f[0]) {
+          <label
+            >{{ label(f[0])
+            }}<input
+              type="range"
+              [min]="f[1]"
+              [max]="f[2]"
+              [step]="f[3]"
+              [ngModel]="c[f[0]]"
+              (ngModelChange)="adjustClip(f[0], +$event)"
+            /><code>{{
+              f[0] === 'gain' ? Math.round(c.gain * 100) + '%' : c[f[0]] + 's'
+            }}</code></label
+          >
+        }
+        <button [class.on]="c.muted" (click)="adjustClip('muted', !c.muted)">Mute clip</button>
+      }
+      <h4>Mixer</h4>
+      @for (t of d.tracks; track $index; let i = $index) {
+        <label
+          >A{{ i + 1
+          }}<input
+            type="range"
+            min="0"
+            max="2"
+            step=".01"
+            [ngModel]="t.gain"
+            (ngModelChange)="track(i, +$event)"
+          /><code>{{ Math.round(t.gain * 100) }}%</code></label
+        >
+      }
+      <label
+        >Normalize export · −16 LUFS<input
+          type="checkbox"
+          [ngModel]="d.normalize"
+          (ngModelChange)="field('normalize', $event)"
+      /></label>
+    }
+    @case ('Export') {
+      <h4>Delivery</h4>
+      <label
+        >Frame<select [ngModel]="d.aspect" (ngModelChange)="field('aspect', $event)">
+          @for (a of ['original', '16:9', '9:16', '1:1']; track a) {
+            <option>{{ a }}</option>
+          }
+        </select></label
+      >
+      <label
+        >Resolution<select [ngModel]="d.resolution" (ngModelChange)="field('resolution', $event)">
+          @for (a of ['720p', '1080p', '1440p', '4k']; track a) {
+            <option>{{ a }}</option>
+          }
+        </select></label
+      >
+      <label
+        >FPS<select [ngModel]="d.fps" (ngModelChange)="field('fps', +$event)">
+          @for (a of rates(); track a) {
+            <option [value]="a">{{ a }}</option>
+          }
+        </select></label
+      >
+      <label
+        >Quality<select [ngModel]="d.quality" (ngModelChange)="field('quality', $event)">
+          @for (a of ['draft', 'standard', 'master']; track a) {
+            <option>{{ a }}</option>
+          }
+        </select></label
+      >
+      <button (click)="sub('srt')">SubRip .srt</button
+      ><button (click)="sub('vtt')">WebVTT .vtt</button>
+      <h4>Full timeline · {{ s.stamp(s.duration()) }}</h4>
+      @if (isRendering()) {
+        <button (click)="cancel()">Cancel render</button>
+      } @else {
+        <button class="primary" (click)="render()">Render MP4</button>
+      }
+      @if (job(); as j) {
+        <progress [value]="j.progress" max="100"></progress>
+        <p>{{ j.message }}</p>
+        @if (j.status === 'completed') {
+          <a class="primary" [href]="service.getDownloadUrl(j.id)">Download MP4</a>
+        }
+      }
+    }
+  }
+</div>

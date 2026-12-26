@@ -1,7 +1,7 @@
 import { CaptionStyle, Layout } from '../../core/models/style.model';
 import { CaptionSegment } from '../../core/models/caption.model';
 
-export function tokens(c: CaptionSegment) {
+export function tokens(c: CaptionSegment): CaptionSegment['words'] {
   return c.words.length ? c.words : [{ text: c.text, start: c.start, end: c.end }];
 }
 
@@ -21,7 +21,9 @@ export function measure(c: CaptionSegment, s: CaptionStyle, ratio: number): Layo
   let used = 0;
   for (const word of tokens(c)) {
     const raw = word.text.trim();
-    const width = ctx.measureText(s.uppercase ? raw.toUpperCase() : raw).width;
+    const width =
+      ctx.measureText(s.uppercase ? raw.toUpperCase() : raw).width *
+      (word.emphasis ? s.emphasisScale || 1.12 : 1);
     if (used && used + gap + width > w * 0.9 - pad * 2) {
       rows.push([]);
       used = 0;

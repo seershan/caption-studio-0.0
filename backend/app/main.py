@@ -6,6 +6,7 @@ from fastapi.staticfiles import StaticFiles
 from app.database import Base, engine
 from app.models import models  # noqa: F401 - ensures tables are registered
 from app.routes import projects, upload, transcription, rendering, fonts
+from app.routes import presets, audio
 
 # Create SQLite tables on startup
 Base.metadata.create_all(bind=engine)
@@ -37,6 +38,8 @@ app.include_router(upload.router)
 app.include_router(transcription.router)
 app.include_router(rendering.router)
 app.include_router(fonts.router)
+app.include_router(presets.router)
+app.include_router(audio.router)
 
 
 @app.get("/api/health")

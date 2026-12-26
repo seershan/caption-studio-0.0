@@ -60,13 +60,17 @@ def rounded_box(width, height, radius):
     w, h = round(width), round(height)
     r = round(min(radius, w / 2, h / 2))
     a = round(r * 0.448)
-    return (f"m {r} 0 l {w-r} 0 b {w-a} 0 {w} {a} {w} {r} "
-            f"l {w} {h-r} b {w} {h-a} {w-a} {h} {w-r} {h} "
-            f"l {r} {h} b {a} {h} 0 {h-a} 0 {h-r} "
-            f"l 0 {r} b 0 {a} {a} 0 {r} 0")
+    return (
+        f"m {r} 0 l {w-r} 0 b {w-a} 0 {w} {a} {w} {r} "
+        f"l {w} {h-r} b {w} {h-a} {w-a} {h} {w-r} {h} "
+        f"l {r} {h} b {a} {h} 0 {h-a} 0 {h-r} "
+        f"l 0 {r} b 0 {a} {a} 0 {r} 0"
+    )
 
 
-def generate_ass_file(ass_path: Path, captions: list, style: dict, video_w: int, video_h: int):
+def generate_ass_file(
+    ass_path: Path, captions: list, style: dict, video_w: int, video_h: int
+):
     from app.routes.fonts import inspect_font, locate
     from app.schemas.render import CaptionStyleSchema
 
@@ -83,7 +87,11 @@ def generate_ass_file(ass_path: Path, captions: list, style: dict, video_w: int,
         italic, correction = -int(info["italic"]), info["scale"]
 
     unit = min(video_w, video_h) / 480
-    y = s.y if s.y is not None else {"top": .15, "center": .5, "bottom": .82}[s.placement]
+    y = (
+        s.y
+        if s.y is not None
+        else {"top": 0.15, "center": 0.5, "bottom": 0.82}[s.placement]
+    )
 
     def color(rgb, opacity):
         return hex_to_ass_color(rgb, 1 - opacity)
@@ -109,7 +117,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
     def emit(layer, start, end, tags, content):
         if end > start:
-            events.append(f"Dialogue: {layer},{format_ass_time(start)},{format_ass_time(end)},Default,,0,0,0,,{{{tags}}}{content}")
+            events.append(
+                f"Dialogue: {layer},{format_ass_time(start)},{format_ass_time(end)},Default,,0,0,0,,{{{tags}}}{content}"
+            )
 
     for i, cap in enumerate(captions):
         start, end = cap["start"], cap["end"]
@@ -122,10 +132,13 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             points = layout.points
         else:
             # Older clients have no canvas metrics. Approximate advances but keep word timing.
-            advances = [max(1, len(word["text"].strip())) * (s.fontSize * .62 + s.spacing) for word in words]
-            gap = s.fontSize * .35
+            advances = [
+                max(1, len(word["text"].strip())) * (s.fontSize * 0.62 + s.spacing)
+                for word in words
+            ]
+            gap = s.fontSize * 0.35
             total = sum(advances) + gap * (len(words) - 1)
-            fit = min(1, .95 * video_w / unit / (total + 2 * s.padding))
+            fit = min(1, 0.95 * video_w / unit / (total + 2 * s.padding))
             width = (total + 2 * s.padding) * fit
             height = (s.fontSize * 1.25 + s.padding) * fit
             points = []
@@ -134,26 +147,50 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 points.append(((left + advance / 2) * fit, 0))
                 left += advance + gap
         width, height = width * unit, height * unit
-        cx = max(width/2, min(video_w - width/2, s.x * video_w))
-        cy = max(height/2, min(video_h - height/2, y * video_h))
+        cx = max(width / 2, min(video_w - width / 2, s.x * video_w))
+        cy = max(height / 2, min(video_h - height / 2, y * video_h))
         k = unit * fit
         fade = r"\fad(250,250)" if s.preset == "cinematic" else ""
         if s.showBackground and s.bgOpacity:
             bg = color(s.bgColor, s.bgOpacity)
-            tags = (rf"\an7\pos({cx-width/2:.2f},{cy-height/2:.2f})\bord0\shad0"
-                    rf"\1c&H{bg[4:]}&\1a&H{bg[2:4]}&{fade}\p1")
+            tags = (
+                rf"\an7\pos({cx-width/2:.2f},{cy-height/2:.2f})\bord0\shad0"
+                rf"\1c&H{bg[4:]}&\1a&H{bg[2:4]}&{fade}\p1"
+            )
             emit(0, start, end, tags, rounded_box(width, height, s.radius * k))
 
         for w, (dx, dy) in zip(words, points):
-            token = w["text"].strip().replace("\\", "\\\u200b").replace("{", "｛").replace("}", "｝")
+            token = (
+                w["text"]
+                .strip()
+                .replace("\\", "\\\u200b")
+                .replace("{", "｛")
+                .replace("}", "｝")
+            )
             token = " ".join(token.splitlines())
             if s.uppercase:
                 token = token.upper()
             a = max(start, min(end, w["start"]))
             b = max(a, min(end, w["end"]))
-            base = (rf"\an5\pos({cx+dx*unit:.2f},{cy+dy*unit:.2f})\b{weight}"
-                    rf"\fs{s.fontSize*k*correction:.3f}\fsp{s.spacing*k:.3f}"
-                    rf"\bord{s.strokeWidth*k:.3f}\shad{s.shadow*k:.3f}")
+            base = (
+                rf"\an5\pos({cx+dx*unit:.2f},{cy+dy*unit:.2f})\b{weight}"
+                rf"\fs{s.fontSize*k*correction:.3f}\fsp{s.spacing*k:.3f}"
+                rf"\bord{s.strokeWidth*k:.3f}\shad{s.shadow*k:.3f}"
+            )
+            if w.get("emphasis"):
+                base += (
+                    r"\1c&H"
+                    + color(s.emphasisColor, 1)[4:]
+                    + f"&\\fscx{s.emphasisScale*100}\\fscy{s.emphasisScale*100}"
+                )
+                emit(
+                    1,
+                    a if s.preset == "bold_kinetic" else start,
+                    end,
+                    base + fade,
+                    token,
+                )
+                continue
             if s.preset == "cinematic" or not cap.get("words"):
                 emit(1, start, end, base + fade, token)
                 continue
@@ -164,7 +201,13 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 "bold_kinetic": r"\fscx88\fscy88\t(0,150,\fscx100\fscy100)",
                 "karaoke": r"\fscx112\fscy112",
             }[s.preset]
-            emit(1, a, b, base + r"\1c&H" + color(s.highlightColor, 1)[4:] + "&" + motion, token)
+            emit(
+                1,
+                a,
+                b,
+                base + r"\1c&H" + color(s.highlightColor, 1)[4:] + "&" + motion,
+                token,
+            )
             emit(1, b, end, base, token)
     ass_path.write_text(header + "\n".join(events) + "\n", encoding="utf-8")
     return ass_path
@@ -179,8 +222,10 @@ def render_video_with_captions(
     target_h: int,
     duration: float,
     on_progress: Callable[[float, str], None],
+    sequence=None,
 ) -> None:
-    _CANCELLED_JOBS.discard(job_id)
+    if job_id in _CANCELLED_JOBS:
+        raise RuntimeError("CANCELLED")
 
     vf_chain = (
         f"scale={target_w}:{target_h}:force_original_aspect_ratio=increase,"
@@ -188,20 +233,38 @@ def render_video_with_captions(
         f"setsar=1,ass={ass_path.name}:fontsdir=../fonts"
     )
 
+    graph = ["-vf", vf_chain]
+    crf = "20"
+    if sequence:
+        from app.services.sequence import build
+
+        graph, duration = build(sequence, input_video, ass_path, target_w, target_h)
+        crf = {"draft": "26", "standard": "20", "master": "16"}[sequence.quality]
+
     cmd = [
         "ffmpeg",
         "-y",
-        "-loglevel", "error",
-        "-i", str(input_video.resolve()),
-        "-vf", vf_chain,
-        "-c:v", "libx264",
-        "-preset", "fast",
-        "-crf", "20",
-        "-pix_fmt", "yuv420p",
-        "-c:a", "aac",
-        "-b:a", "192k",
-        "-movflags", "+faststart",
-        "-progress", "pipe:1",
+        "-loglevel",
+        "error",
+        "-i",
+        str(input_video.resolve()),
+        *graph,
+        "-c:v",
+        "libx264",
+        "-preset",
+        "fast",
+        "-crf",
+        crf,
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "192k",
+        "-movflags",
+        "+faststart",
+        "-progress",
+        "pipe:1",
         "-nostats",
         str(output_video.resolve()),
     ]
@@ -227,7 +290,9 @@ def render_video_with_captions(
                 if line.startswith("out_time_us=") and duration > 0:
                     val = line.split("=", 1)[1]
                     if val.isdigit():
-                        pct = min(99.0, round((int(val) / 1_000_000.0) / duration * 100.0, 1))
+                        pct = min(
+                            99.0, round((int(val) / 1_000_000.0) / duration * 100.0, 1)
+                        )
                         on_progress(pct, f"Rendering video... {pct:.0f}%")
                 elif "=" not in line:
                     error_lines.append(line)

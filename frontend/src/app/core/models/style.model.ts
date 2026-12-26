@@ -9,6 +9,12 @@ export interface Layout {
 }
 
 export interface CaptionStyle {
+  keywords?: string;
+  auto?: boolean;
+  emoji?: boolean;
+  mapping?: string;
+  emphasisScale?: number;
+  emphasisColor?: string;
   layouts?: Layout[];
   fontId: string | null;
   x: number;

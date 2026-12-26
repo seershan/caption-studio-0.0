@@ -22,10 +22,10 @@ import { measure, tokens } from './caption-layout';
         display: grid;
         place-items: center;
         width: 100%;
-        height: clamp(260px, 52vh, 450px);
+        height: 100%;
         min-height: 0;
-        background: #151522;
-        border-radius: 20px;
+        background: #000;
+        border-radius: 0;
         overflow: hidden;
       }
       :host(:fullscreen) {
@@ -131,7 +131,11 @@ import { measure, tokens } from './caption-layout';
         >
           @for (w of words(); track $index) {
             @let active =
-              cap.words.length && s.preset !== 'cinematic' && time() >= w.start && time() < w.end;
+              !w.emphasis &&
+              cap.words.length &&
+              s.preset !== 'cinematic' &&
+              time() >= w.start &&
+              time() < w.end;
             @if (!cap.words.length || s.preset !== 'bold_kinetic' || time() >= w.start) {
               <div
                 class="word"
@@ -143,8 +147,20 @@ import { measure, tokens } from './caption-layout';
                   [class.animate-cap-pop]="active && s.preset === 'pop'"
                   [class.animate-cap-kinetic]="active && s.preset === 'bold_kinetic'"
                   [style.opacity]="s.preset === 'cinematic' ? fade(cap) : 1"
-                  [style.transform]="active && s.preset === 'karaoke' ? 'scale(1.12)' : null"
-                  [style.color]="active ? s.highlightColor : s.textColor"
+                  [style.transform]="
+                    w.emphasis
+                      ? 'scale(' + (s.emphasisScale || 1.12) + ')'
+                      : active && s.preset === 'karaoke'
+                        ? 'scale(1.12)'
+                        : null
+                  "
+                  [style.color]="
+                    w.emphasis
+                      ? s.emphasisColor || '#FFCB45'
+                      : active
+                        ? s.highlightColor
+                        : s.textColor
+                  "
                   >{{ s.uppercase ? w.text.trim().toUpperCase() : w.text.trim() }}</span
                 >
               </div>
