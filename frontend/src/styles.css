@@ -1,0 +1,52 @@
+@config "../tailwind.config.js";
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+  background-color: #FBF8FF;
+  color: #1B1B24;
+  font-family: "Instrument Sans", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.material-symbols-outlined {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1 !important;
+  box-sizing: content-box;
+  overflow: hidden;
+  white-space: nowrap;
+  direction: ltr;
+  vertical-align: middle;
+}
+
+/* Caption Preview Animations */
+@keyframes capPop {
+  0% { transform: scale(0.75); opacity: 0; }
+  70% { transform: scale(1.12); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes capKinetic {
+  0% { transform: translateY(8px) scale(0.9); opacity: 0; }
+  100% { transform: translateY(0) scale(1); opacity: 1; }
+}
+
+@keyframes capFade {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+
+.animate-cap-pop {
+  animation: capPop 0.22s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-cap-kinetic {
+  animation: capKinetic 0.16s ease-out forwards;
+}
+
+.animate-cap-fade {
+  animation: capFade 0.35s ease-in-out forwards;
+}

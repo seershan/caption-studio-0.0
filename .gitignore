@@ -1,0 +1,27 @@
+﻿# Python / Backend
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*.db
+*.sqlite3
+.env
+
+# Local Media & Renders (recreated automatically by backend)
+backend/storage/
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.ass
+
+# Angular / Node
+node_modules/
+frontend/.angular/
+frontend/dist/
+npm-debug.log*
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
