@@ -6,7 +6,7 @@ from fastapi.staticfiles import StaticFiles
 from app.database import Base, engine
 from app.models import models  # noqa: F401 - ensures tables are registered
 from app.routes import projects, upload, transcription, rendering, fonts
-from app.routes import presets, audio
+from app.routes import presets, audio, universal_bin
 
 # Create SQLite tables on startup
 Base.metadata.create_all(bind=engine)
@@ -27,7 +27,7 @@ app.add_middleware(
 
 # Ensure storage directories exist and serve uploads for video preview
 STORAGE_DIR = Path(__file__).resolve().parent.parent / "storage"
-for sub in ("uploads", "projects", "exports"):
+for sub in ("uploads", "projects", "exports", "universal_bin"):
     (STORAGE_DIR / sub).mkdir(parents=True, exist_ok=True)
 
 app.mount("/storage", StaticFiles(directory=str(STORAGE_DIR)), name="storage")
@@ -40,6 +40,7 @@ app.include_router(rendering.router)
 app.include_router(fonts.router)
 app.include_router(presets.router)
 app.include_router(audio.router)
+app.include_router(universal_bin.router)
 
 
 @app.get("/api/health")
